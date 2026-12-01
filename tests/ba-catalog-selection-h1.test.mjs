@@ -158,7 +158,7 @@ test('10. Isolation: BA-control unknown blocks products; non-BA catalog stays di
   assert.equal(shouldLoadSharedProductsCatalog(nonBa.status), true);
 });
 
-test('non-prod peek true activates on; peek false stays off', async () => {
+test('non-prod peek accepts only strict booleans; invalid never becomes off', async () => {
   const locals = localsWithPayload({}, { deploy: 'preview' });
   assert.equal(
     await resolveBaCatalogSelection(locals, {
@@ -171,6 +171,25 @@ test('non-prod peek true activates on; peek false stays off', async () => {
       rpc: async () => ({ data: false, error: null }),
     }),
     'off',
+  );
+  for (const data of [null, undefined, 'true', 1, 0, {}, []]) {
+    assert.equal(
+      await resolveBaCatalogSelection(locals, {
+        rpc: async () => ({ data, error: null }),
+      }),
+      'unknown',
+      `peek data=${JSON.stringify(data)}`,
+    );
+  }
+});
+
+test('peek never overrides authoritative unknown with off', async () => {
+  const locals = localsWithPayload({ baCatalog: 'unknown' }, { deploy: 'preview' });
+  assert.equal(
+    await resolveBaCatalogSelection(locals, {
+      rpc: async () => ({ data: false, error: null }),
+    }),
+    'unknown',
   );
 });
 

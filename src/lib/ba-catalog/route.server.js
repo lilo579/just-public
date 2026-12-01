@@ -78,7 +78,10 @@ export async function resolveBaCatalogSelection(locals, client) {
       p_host: host,
     });
     if (error) return 'unknown';
-    return data === true ? 'on' : 'off';
+    // Strict booleans only — null/object/string/other never become off.
+    if (data === true) return 'on';
+    if (data === false) return 'off';
+    return 'unknown';
   } catch {
     return 'unknown';
   }
