@@ -253,13 +253,19 @@ async function loadPayloadOnce(locals, host, meter) {
  * @param {{
  *   preferRpc?: boolean
  *   force?: boolean
+ *   includeAuthorityForRoute?: boolean
  * }} [options]
+ * `includeAuthorityForRoute`: opt-in for rare surfaces classified as assets
+ * (e.g. BA /ba-media/*.webp) that still need host/tenant/canonical/payload
+ * authority. Default false preserves global asset behaviour (result "skipped").
+ * Never invents ok — still loads real host authority / payload.
  * @returns {Promise<PublicRequestContext>}
  */
 export async function resolvePublicRequestContext(request, url, locals, options = {}) {
   const deployEnv = resolveDeployEnv(locals)
   const safeMode = isLeadIntakeSafeMode(deployEnv)
   const routeKind = classifyPublicRoute(url.pathname)
+  const includeAuthorityForRoute = options.includeAuthorityForRoute === true
 
   const hostStarted = Date.now()
   const requestHost = resolvePhysicalRequestHostFromRequest(request, url)
@@ -270,7 +276,9 @@ export async function resolvePublicRequestContext(request, url, locals, options 
     !options.force &&
     existing &&
     existing.requestHost === requestHost &&
-    existing.routeKind === routeKind
+    existing.routeKind === routeKind &&
+    // Do not reuse a prior "skipped" asset context when authority is explicitly requested.
+    !(includeAuthorityForRoute && existing.result === "skipped")
   ) {
     existing.counters.hostResolves += 1
     logPublicSeoEvent("canonical_context_reused", {
@@ -281,7 +289,7 @@ export async function resolvePublicRequestContext(request, url, locals, options 
     return existing
   }
 
-  if (!options.force && locals.publicRequestContextPromise) {
+  if (!options.force && !includeAuthorityForRoute && locals.publicRequestContextPromise) {
     return /** @type {Promise<PublicRequestContext>} */ (locals.publicRequestContextPromise)
   }
 
@@ -327,8 +335,12 @@ export async function resolvePublicRequestContext(request, url, locals, options 
       return ctx
     }
 
-    // Assets / health: no authority work.
-    if (routeKind === "asset" || routeKind === "operational") {
+    // Assets / health: no authority work — unless a caller explicitly opts in
+    // (BA media delivery). Classification and middleware stay unchanged.
+    if (
+      (routeKind === "asset" || routeKind === "operational") &&
+      !includeAuthorityForRoute
+    ) {
       ctx.result = "skipped"
       timings.totalMs = Date.now() - totalStarted
       locals.publicRequestContext = ctx

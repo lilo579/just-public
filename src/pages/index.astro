@@ -73,6 +73,10 @@ import {
   mergeComingSoonConfig,
   resolvePackagedInstitutionalSite,
 } from "../lib/resolvePackagedInstitutionalSite.js"
+import {
+  loadBaCatalogForRequest,
+  availabilityLabel,
+} from "../lib/ba-catalog/route.server.js"
 
 const requestUrl = new URL(Astro.request.url)
 /** Kill-switch: ?renderer=legacy is rejected when a canonical plan is present. */
@@ -228,6 +232,22 @@ const presentationFamily = presentationBinding.family || "f1"
 const isCinematicPresentation = presentationProfile === "f1.presentation.cinematic_v1"
 const isF3Presentation = presentationFamily === "f3"
 const isF4Presentation = presentationFamily === "f4"
+
+// Explicit BA catalog surface (payload meta.baCatalog). Default off.
+// Does not introduce a new Site Engine Family; F3/F1/F4 paths stay intact when disabled.
+const baCatalogHome = await loadBaCatalogForRequest(Astro)
+if (baCatalogHome.status === "unavailable") {
+  return new Response("Catálogo temporariamente indisponível", {
+    status: 503,
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
+  })
+}
+const useBaCatalogHome = baCatalogHome.status === "ok"
+const baHomeOffers = useBaCatalogHome ? baCatalogHome.offers.slice(0, 8) : []
+const baHomeChrome = useBaCatalogHome ? baCatalogHome.chrome : null
 const presentationChrome = presentationBinding.chrome
 const isEditorialMission =
   isF4Presentation &&
@@ -638,6 +658,71 @@ const editorialChrome = { ...presentationChrome, companyName:brandingName, logoU
         </div>
       ) : isJustInstitutionalNormal ? (
         <JustInstitutionalHomepage />
+      ) : useBaCatalogHome ? (
+        <div data-ba-catalog="home">
+          {baHomeChrome?.style ? <style set:html={`:root{${baHomeChrome.style}}`} /> : null}
+          {baHomeChrome?.fontLoadUrl ? <link rel="stylesheet" href={baHomeChrome.fontLoadUrl} /> : null}
+          <Header
+            siteTitle={baHomeChrome?.companyName || brandingName}
+            logoUrl={baHomeChrome?.logoUrl || brandingLogo}
+            logoAlt={baHomeChrome?.companyName || brandingName}
+            whatsappHref={whatsappHref}
+            pillChrome={false}
+            overHero={false}
+            ctaLabel="Ver catálogo"
+            ctaHref="/catalogo"
+            navItems={[
+              { label: "Início", href: "/" },
+              { label: "Catálogo", href: "/catalogo" },
+            ]}
+            chrome="shop"
+            showCta={true}
+          />
+          <main class="page-shell page-shell--shop" data-renderer="ba-catalog">
+            <section class="shop-catalog__section" style="padding:2rem 1.5rem;max-width:1280px;margin:0 auto">
+              <h1 style={`font-family:var(--site-font-heading,inherit);color:var(--site-color-primary,inherit)`}>
+                {baHomeChrome?.companyName || brandingName}
+              </h1>
+              <p style="color:var(--site-color-text-muted,#57534e);max-width:40rem">
+                Peças selecionadas. Disponibilidade atualizada pelo estoque real.
+              </p>
+              <p><a href="/catalogo" style="color:var(--site-color-accent,inherit)">Ver catálogo completo</a></p>
+              {baHomeOffers.length === 0 ? (
+                <p role="status">Nenhuma peça publicada neste momento.</p>
+              ) : (
+                <ul style="list-style:none;padding:0;display:grid;gap:1.5rem;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));margin-top:2rem">
+                  {baHomeOffers.map((offer) => (
+                    <li>
+                      <a href={`/peca/${offer.slug}`} style="color:inherit;text-decoration:none">
+                        <img src={offer.imageUrl} alt={offer.photos[0]?.alt || offer.title} style="width:100%;aspect-ratio:4/5;object-fit:cover" loading="lazy" />
+                        <p style="margin:.5rem 0 0;font-family:var(--site-font-heading,inherit)">{offer.title}</p>
+                        <p style="margin:0;color:var(--site-color-text-muted,#57534e)">{availabilityLabel(offer.availability)}</p>
+                        <p style="margin:.25rem 0 0">{(offer.priceCents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</p>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </main>
+          <Footer
+            footer={{
+              ...footer,
+              companyName: baHomeChrome?.companyName || brandingName,
+              logoUrl: baHomeChrome?.footerLogoUrl || footerLogoForRender,
+            }}
+            justSignatureBand={false}
+            footerSurface="light"
+            layout="shop"
+            navItems={[
+              { label: "Início", href: "/" },
+              { label: "Catálogo", href: "/catalogo" },
+            ]}
+            whatsappHref={whatsappHref}
+            headerCtaLabel="Ver catálogo"
+            legalLinks={chromeLegalLinks}
+          />
+        </div>
       ) : (
         <div class={isEditorialMission ? "mission-editorial" : undefined}
           data-f1-presentation={!isF3Presentation ? presentationProfile : undefined}

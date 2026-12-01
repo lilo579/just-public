@@ -21,6 +21,12 @@ import { createPublicSupabaseClient } from "../lib/publicSupabase.js";
 import { HostResolutionError, resolveRequestHost } from "../lib/publicHomepage";
 import { loadCatalogPublicChrome } from "../lib/loadCatalogPublicChrome.js";
 import { resolveChromeCanonicalUrl } from "../lib/canonicalAuthority.js";
+import { loadBaCatalogForRequest, availabilityLabel } from "../lib/ba-catalog/route.server.js";
+import {
+  isBaCatalogSurfaceActive,
+  isBaCatalogSurfaceUnavailable,
+  shouldLoadSharedProductsCatalog,
+} from "../lib/ba-catalog/route-policy.js";
 
 const requestUrl = new URL(Astro.request.url);
 let host: string;
@@ -55,30 +61,80 @@ if (!canonicalResolved.ok) return canonicalResolved.response;
 
 const navItems = applyHostOverrideToNavItems(chrome.navItems, hostOverride);
 
-const supabase = createPublicSupabaseClient(Astro.locals);
-if (!supabase) {
-  return new Response("Catalog unavailable (supabase runtime config missing)", {
+// Explicit BA opt-in from verified payload meta (default off).
+// disabled → prior tenant catalog (products). ok → BA. unavailable → controlled fail, never products.
+const baCatalog = await loadBaCatalogForRequest(Astro);
+if (isBaCatalogSurfaceUnavailable(baCatalog.status)) {
+  return new Response("Catálogo temporariamente indisponível", {
     status: 503,
-    headers: { "Content-Type": "text/plain; charset=utf-8" },
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
   });
 }
+const useBaCatalog = isBaCatalogSurfaceActive(baCatalog.status);
+const baQuery = (requestUrl.searchParams.get("q") || "").trim().toLowerCase();
+const baEstado = requestUrl.searchParams.get("estado") || "";
+const baOffers = useBaCatalog
+  ? baCatalog.offers.filter((o) => {
+      if (baEstado && o.availability !== baEstado) return false;
+      if (!baQuery) return true;
+      return `${o.title} ${o.category} ${o.description}`.toLowerCase().includes(baQuery);
+    })
+  : [];
 
-const filters = readCatalogFilters(requestUrl.searchParams);
-const isCollectionMode = Boolean(filters.collection);
+let filters = readCatalogFilters(requestUrl.searchParams);
+let isCollectionMode = Boolean(filters.collection);
+let products = [];
+let taxonomy = [];
+let browse = {
+  diagnostics: [],
+  activeLine: null,
+  activeCollection: null,
+  effectiveCategory: null,
+  displayCategories: [],
+  lineRails: [],
+};
+let collectionProducts = [];
+let missingLine = false;
+let missingCollection = false;
 
-const [{ data: productRows, error: productError }, { data: taxonomyRows, error: taxError }] =
-  await Promise.all([
-    supabase.rpc("public_get_products_by_host", { p_host: host }),
-    supabase.rpc("public_get_catalog_taxonomy_by_host", { p_host: host }),
-  ]);
+if (shouldLoadSharedProductsCatalog(baCatalog.status)) {
+  const supabase = createPublicSupabaseClient(Astro.locals);
+  if (!supabase) {
+    return new Response("Catalog unavailable (supabase runtime config missing)", {
+      status: 503,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  }
 
-if (productError) console.error("catalog products RPC:", productError);
-if (taxError) console.error("catalog taxonomy RPC:", taxError);
+  const [{ data: productRows, error: productError }, { data: taxonomyRows, error: taxError }] =
+    await Promise.all([
+      supabase.rpc("public_get_products_by_host", { p_host: host }),
+      supabase.rpc("public_get_catalog_taxonomy_by_host", { p_host: host }),
+    ]);
 
-const products = Array.isArray(productRows) ? productRows : [];
-const taxonomy = Array.isArray(taxonomyRows) ? taxonomyRows : [];
+  if (productError) console.error("catalog products RPC:", productError);
+  if (taxError) console.error("catalog taxonomy RPC:", taxError);
 
-const browse = buildCatalogBrowseView(products, taxonomy, filters);
+  products = Array.isArray(productRows) ? productRows : [];
+  taxonomy = Array.isArray(taxonomyRows) ? taxonomyRows : [];
+  browse = buildCatalogBrowseView(products, taxonomy, filters);
+  for (const diagnostic of browse.diagnostics) {
+    console.warn("catalog browse diagnostic:", diagnostic);
+  }
+  collectionProducts = isCollectionMode
+    ? filterCatalogProducts(
+        products,
+        { category: null, line: null, collection: filters.collection },
+        taxonomy,
+      )
+    : [];
+  missingLine = browse.diagnostics.some((row) => row.code === "catalog_line_not_found");
+  missingCollection = browse.diagnostics.some((row) => row.code === "catalog_collection_not_found");
+}
+
 const {
   diagnostics,
   activeLine,
@@ -88,31 +144,31 @@ const {
   lineRails,
 } = browse;
 
-for (const diagnostic of diagnostics) {
-  console.warn("catalog browse diagnostic:", diagnostic);
-}
-
-const collectionProducts = isCollectionMode
-  ? filterCatalogProducts(products, { category: null, line: null, collection: filters.collection }, taxonomy)
-  : [];
-const missingLine = diagnostics.some((row) => row.code === "catalog_line_not_found");
-const missingCollection = diagnostics.some((row) => row.code === "catalog_collection_not_found");
-
 const cmsTitle = chrome.catalogHeroTitle || "Catálogo";
 const cmsSubtitle = chrome.catalogHeroSubtitle || "";
-const pageTitle =
-  (isCollectionMode && activeCollection?.name) ||
-  activeLine?.name ||
-  effectiveCategory?.name ||
-  cmsTitle;
+const pageTitle = useBaCatalog
+  ? cmsTitle
+  : (isCollectionMode && activeCollection?.name) ||
+    activeLine?.name ||
+    effectiveCategory?.name ||
+    cmsTitle;
 
-const companyName = chrome.companyName;
+const baChrome = useBaCatalog ? baCatalog.chrome : null;
+const companyName = baChrome?.companyName || chrome.companyName;
+const logoUrl = baChrome?.logoUrl || chrome.logoUrl;
 const pageUrl = canonicalResolved.canonicalUrl;
 const fontLoadUrl =
-  typeof chrome.tokens?.__fontLoadUrl === "string" ? chrome.tokens.__fontLoadUrl : null;
+  (typeof baChrome?.fontLoadUrl === "string" && baChrome.fontLoadUrl) ||
+  (typeof chrome.tokens?.__fontLoadUrl === "string" ? chrome.tokens.__fontLoadUrl : null);
+const baNavItems = useBaCatalog
+  ? [
+      { label: "Início", href: "/" },
+      { label: "Catálogo", href: "/catalogo" },
+    ]
+  : navItems;
 ---
 
-<html lang="pt-BR" data-f3-presentation="f3.presentation.grid_v1">
+<html lang="pt-BR" data-f3-presentation={useBaCatalog ? undefined : "f3.presentation.grid_v1"} data-ba-catalog={useBaCatalog ? "catalogo" : undefined}>
   <head>
     <PublicSiteHead
       title={`${pageTitle} — ${companyName}`}
@@ -124,19 +180,20 @@ const fontLoadUrl =
       twitterCard={chrome.ogImage ? "summary_large_image" : "summary"}
       fontLoadUrl={fontLoadUrl}
     />
+    {baChrome?.style ? <style set:html={`:root{${baChrome.style}}`} /> : null}
     <link rel="stylesheet" href={catalogF3CssUrl} />
   </head>
   <body class="catalog-browse">
     <SiteTheme tokens={chrome.tokens}>
       <Header
         siteTitle={companyName}
-        logoUrl={chrome.logoUrl}
+        logoUrl={logoUrl}
         logoAlt={companyName}
         whatsappHref={chrome.whatsappHref}
         pillChrome={false}
         overHero={false}
         ctaLabel={chrome.headerCtaLabel}
-        navItems={navItems}
+        navItems={baNavItems}
         chrome="shop"
         showCta={false}
       />
@@ -145,13 +202,37 @@ const fontLoadUrl =
         <header class="shop-catalog__titleband">
           <div class="shop-catalog__wrap">
             <h1 class="shop-catalog__title">{pageTitle}</h1>
-            {!isCollectionMode && !activeLine && !effectiveCategory && cmsSubtitle ? (
+            {!useBaCatalog && !isCollectionMode && !activeLine && !effectiveCategory && cmsSubtitle ? (
               <p class="shop-catalog__subtitle">{cmsSubtitle}</p>
             ) : null}
           </div>
         </header>
 
-        {isCollectionMode ? (
+        {useBaCatalog ? (
+          <section class="shop-catalog__section">
+            <div class="shop-catalog__wrap">
+              {baOffers.length === 0 ? (
+                <div class="catalog-empty" role="status">
+                  <p>Nenhuma peça publicada neste momento.</p>
+                </div>
+              ) : (
+                <div class="shop-catalog__grid">
+                  {baOffers.map((offer, index) => (
+                    <CatalogProductCard
+                      href={`/peca/${offer.slug}`}
+                      title={offer.title}
+                      subtitle={offer.category || availabilityLabel(offer.availability)}
+                      imageUrl={offer.imageUrl}
+                      price={offer.priceCents / 100}
+                      aspect="card"
+                      loading={index < 8 ? "eager" : "lazy"}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        ) : isCollectionMode ? (
           <section class="shop-catalog__section">
             <div class="shop-catalog__wrap">
               {!activeCollection || missingCollection ? (
