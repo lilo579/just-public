@@ -1,7 +1,6 @@
 import {
   ensureBaMediaRequestContext,
-  isBaCatalogOptIn,
-  resolveBaCatalogEnabled,
+  resolveBaCatalogSelection,
 } from './route.server.js';
 import { catalogHost } from './contract.js';
 import { createPublicSupabaseClient } from '../publicSupabase.js';
@@ -11,6 +10,20 @@ const noStore = {
   'X-Content-Type-Options': 'nosniff',
   'Cross-Origin-Resource-Policy': 'same-origin',
 };
+
+/** Selection gate shared with HTML surfaces: off→404, unknown→503, on→continue. */
+export function baMediaResponseForSelection(selection) {
+  if (selection === 'off') {
+    return new Response('Not found', { status: 404, headers: noStore });
+  }
+  if (selection === 'unknown') {
+    return new Response('Media temporarily unavailable', {
+      status: 503,
+      headers: { ...noStore, 'Content-Type': 'text/plain; charset=utf-8' },
+    });
+  }
+  return null;
+}
 
 /**
  * Production BA media delivery. Caller supplies request/params/locals with no
@@ -24,11 +37,9 @@ export async function deliverBaCatalogMedia({ request, params, locals }) {
   }
 
   const client = createPublicSupabaseClient(locals);
-  const enabled =
-    isBaCatalogOptIn(locals) || (await resolveBaCatalogEnabled(locals, client));
-  if (!enabled) {
-    return new Response('Not found', { status: 404, headers: noStore });
-  }
+  const selection = await resolveBaCatalogSelection(locals, client);
+  const gated = baMediaResponseForSelection(selection);
+  if (gated) return gated;
 
   const host = catalogHost(ctx.canonical?.host ?? ctx.requestHost);
   const slug = params.slug ?? '';

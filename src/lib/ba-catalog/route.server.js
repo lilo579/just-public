@@ -5,10 +5,24 @@ import {
 import { createPublicSupabaseClient } from '../publicSupabase.js';
 import { resolveDeployEnv } from '../runtimeEnv.js';
 import { loadBaSiteIntegration } from './request.server.js';
+import {
+  baCatalogDecisionFromMeta,
+  selectionToSurfaceStatus,
+} from './route-policy.js';
 
-/** Sync read of verified payload meta. Default off. Never slug-based. */
+/**
+ * Hub payload selection (`meta.baCatalog`):
+ * - true → on
+ * - "unknown" → unknown (never treat as off)
+ * - unset / other → off (proven or not applicable)
+ */
+export function readBaCatalogDecision(locals) {
+  return baCatalogDecisionFromMeta(locals?.publicSitePayload?.source?.meta);
+}
+
+/** @deprecated Prefer readBaCatalogDecision; kept for call sites that need boolean on. */
 export function isBaCatalogOptIn(locals) {
-  return locals?.publicSitePayload?.source?.meta?.baCatalog === true;
+  return readBaCatalogDecision(locals) === 'on';
 }
 
 /**
@@ -42,56 +56,79 @@ export async function ensureBaMediaRequestContext(request, url, locals) {
 }
 
 /**
- * Resolve BA opt-in without calling the heavy catalog RPC on disabled hosts.
+ * Resolve BA selection without calling the heavy catalog RPC on disabled hosts.
  * Prefer payload meta (Hub stamp). In non-production, allow a boolean peek RPC
- * until the Edge payload ships meta.baCatalog. Production stays meta-only.
+ * only when the payload decision is already proven off/unset — never to override
+ * unknown, and never mapping peek errors to off.
  */
-export async function resolveBaCatalogEnabled(locals, client) {
-  if (isBaCatalogOptIn(locals)) return true;
+export async function resolveBaCatalogSelection(locals, client) {
+  const fromPayload = readBaCatalogDecision(locals);
+  if (fromPayload === 'on' || fromPayload === 'unknown') return fromPayload;
+
   const deploy = resolveDeployEnv(locals);
-  if (deploy === 'production') return false;
+  if (deploy === 'production') return 'off';
+
   const host =
     locals?.publicRequestContext?.canonical?.host ||
     locals?.publicRequestContext?.requestHost ||
     locals?.publicSitePayloadHost;
-  if (!client || !host) return false;
+  if (!client || !host) return 'off';
   try {
     const { data, error } = await client.rpc('public_ba_catalog_opt_in_for_host', {
       p_host: host,
     });
-    return !error && data === true;
+    if (error) return 'unknown';
+    return data === true ? 'on' : 'off';
   } catch {
-    return false;
+    return 'unknown';
   }
 }
 
+/** @deprecated Use resolveBaCatalogSelection. */
+export async function resolveBaCatalogEnabled(locals, client) {
+  return (await resolveBaCatalogSelection(locals, client)) === 'on';
+}
+
 /**
- * Load BA catalog only when opt-in is true. Skips public_get_ba_catalog_by_host
+ * Load BA catalog only when selection is on. Skips public_get_ba_catalog_by_host
  * for every other tenant.
  *
  * status:
- * - disabled — opt-in off (preserve prior tenant catalog path)
+ * - disabled — proven off (preserve prior tenant catalog path)
  * - ok — BA catalog loaded
- * - unavailable — opt-in on but context/RPC/parse failed (never fall back to products)
+ * - unavailable — on but context/RPC/parse failed, OR selection unknown
+ *   (never fall back to products)
  */
 export async function loadBaCatalogForRequest(Astro) {
   const locals = Astro.locals;
   await ensureBaPublicRequestContext(Astro.request, Astro.url, locals);
   const client = createPublicSupabaseClient(locals);
-  const enabled = await resolveBaCatalogEnabled(locals, client);
-  if (!enabled) {
+  const selection = await resolveBaCatalogSelection(locals, client);
+  const status = selectionToSurfaceStatus(selection);
+  if (status === 'disabled') {
     return {
       status: 'disabled',
       offers: [],
       chrome: null,
       context: getPublicRequestContext(locals),
+      selection,
     };
   }
-  return loadBaSiteIntegration({
+  if (status === 'unavailable') {
+    return {
+      status: 'unavailable',
+      offers: [],
+      chrome: null,
+      context: getPublicRequestContext(locals),
+      selection,
+    };
+  }
+  const loaded = await loadBaSiteIntegration({
     enabled: true,
     locals,
     client,
   });
+  return { ...loaded, selection: 'on' };
 }
 
 export function availabilityLabel(availability) {

@@ -1,8 +1,10 @@
-import assert from 'node:assert/strict';
 import test from 'node:test';
+import assert from 'node:assert/strict';
 import {
+  baCatalogDecisionFromMeta,
   isBaCatalogSurfaceActive,
   isBaCatalogSurfaceUnavailable,
+  selectionToSurfaceStatus,
   shouldLoadSharedProductsCatalog,
 } from '../src/lib/ba-catalog/route-policy.js';
 
@@ -10,7 +12,6 @@ test('BA disabled preserves shared products path; ok uses BA; unavailable never 
   assert.equal(shouldLoadSharedProductsCatalog('disabled'), true);
   assert.equal(shouldLoadSharedProductsCatalog('ok'), false);
   assert.equal(shouldLoadSharedProductsCatalog('unavailable'), false);
-
   assert.equal(isBaCatalogSurfaceActive('ok'), true);
   assert.equal(isBaCatalogSurfaceActive('disabled'), false);
   assert.equal(isBaCatalogSurfaceUnavailable('unavailable'), true);
@@ -26,4 +27,17 @@ test('simulated BA transport failure must not authorize products RPC', async () 
     productsCalls += 1;
   }
   assert.equal(productsCalls, 0);
+});
+
+test('payload meta tri-state: true/on, unset/off, unknown≠off', () => {
+  assert.equal(baCatalogDecisionFromMeta({ baCatalog: true }), 'on');
+  assert.equal(baCatalogDecisionFromMeta({}), 'off');
+  assert.equal(baCatalogDecisionFromMeta(undefined), 'off');
+  assert.equal(baCatalogDecisionFromMeta({ baCatalog: 'unknown' }), 'unknown');
+  assert.equal(baCatalogDecisionFromMeta({ baCatalog: false }), 'off');
+  assert.equal(selectionToSurfaceStatus('on'), 'ok');
+  assert.equal(selectionToSurfaceStatus('off'), 'disabled');
+  assert.equal(selectionToSurfaceStatus('unknown'), 'unavailable');
+  assert.equal(shouldLoadSharedProductsCatalog(selectionToSurfaceStatus('unknown')), false);
+  assert.equal(shouldLoadSharedProductsCatalog(selectionToSurfaceStatus('off')), true);
 });
