@@ -2,6 +2,10 @@ import { spawn } from "node:child_process"
 import http from "node:http"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import {
+  stagingBasicAuthHeader,
+  withStagingAuthVars,
+} from "./staging-basic-auth-test.mjs"
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 
@@ -10,7 +14,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
  * @param {Record<string, string>} vars
  */
 export function startWrangler(port, vars) {
-  const varArgs = Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`])
+  const bound = withStagingAuthVars(vars)
+  const needsAuth =
+    String(bound.DEPLOY_ENV ?? "").trim().toLowerCase() === "staging"
+  const varArgs = Object.entries(bound).flatMap(([k, v]) => ["--var", `${k}:${v}`])
   const child = spawn(
     process.execPath,
     [
@@ -41,7 +48,9 @@ export function startWrangler(port, vars) {
     async ready() {
       for (let i = 0; i < 100; i++) {
         try {
-          const res = await fetch(`http://127.0.0.1:${port}/health`)
+          const res = await fetch(`http://127.0.0.1:${port}/health`, {
+            headers: needsAuth ? { Authorization: stagingBasicAuthHeader() } : {},
+          })
           if (res.ok) return
         } catch {
           /* retry */
@@ -77,7 +86,11 @@ export function requestWithHost(port, hostHeader, reqPath = "/", extraHeaders = 
         port,
         path: reqPath,
         method: "GET",
-        headers: { Host: hostHeader, ...extraHeaders },
+        headers: {
+          Host: hostHeader,
+          Authorization: stagingBasicAuthHeader(),
+          ...extraHeaders,
+        },
       },
       (res) => {
         let body = ""

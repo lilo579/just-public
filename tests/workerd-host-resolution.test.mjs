@@ -6,6 +6,10 @@ import http from "node:http"
 import net from "node:net"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import {
+  stagingBasicAuthHeader,
+  withStagingAuthVars,
+} from "./helpers/staging-basic-auth-test.mjs"
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const workerEntry = path.join(root, "dist/_worker.js/index.js")
@@ -63,7 +67,7 @@ function startMock() {
 }
 
 function startWrangler(port, vars) {
-  const varArgs = Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`])
+  const varArgs = Object.entries(withStagingAuthVars(vars)).flatMap(([k, v]) => ["--var", `${k}:${v}`])
   const child = spawn(
     process.execPath,
     [
@@ -94,7 +98,7 @@ function startWrangler(port, vars) {
     async ready() {
       for (let i = 0; i < 100; i++) {
         try {
-          const res = await fetch(`http://127.0.0.1:${port}/health`)
+          const res = await fetch(`http://127.0.0.1:${port}/health`, { headers: { Authorization: stagingBasicAuthHeader() } })
           if (res.ok) return
         } catch {
           /* retry */
@@ -152,7 +156,7 @@ test("workerd host resolution: alpha/beta isolation, normalization, invalids ski
           port,
           path: reqPath,
           method: "GET",
-          headers: { Host: hostHeader },
+          headers: { Host: hostHeader, Authorization: stagingBasicAuthHeader() },
         },
         (res) => {
           res.resume()

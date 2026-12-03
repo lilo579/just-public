@@ -13,6 +13,10 @@ import {
   TENANT_BETA,
 } from "./fixtures/poc-canonical-payloads.mjs"
 import { freePort, startCanonicalPayloadMock } from "./helpers/poc-payload-mock.mjs"
+import {
+  stagingBasicAuthHeader,
+  withStagingAuthVars,
+} from "./helpers/staging-basic-auth-test.mjs"
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const workerEntry = path.join(root, "dist/_worker.js/index.js")
@@ -23,7 +27,7 @@ const PLACEHOLDER = "poc-slice4-anon-placeholder-not-real"
  * @param {Record<string, string>} vars
  */
 function startWrangler(port, vars) {
-  const varArgs = Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`])
+  const varArgs = Object.entries(withStagingAuthVars(vars)).flatMap(([k, v]) => ["--var", `${k}:${v}`])
   const child = spawn(
     process.execPath,
     [
@@ -54,7 +58,7 @@ function startWrangler(port, vars) {
     async ready() {
       for (let i = 0; i < 100; i++) {
         try {
-          const res = await fetch(`http://127.0.0.1:${port}/health`)
+          const res = await fetch(`http://127.0.0.1:${port}/health`, { headers: { Authorization: stagingBasicAuthHeader() } })
           if (res.ok) return
         } catch {
           /* retry */
@@ -89,7 +93,7 @@ function requestWithHost(port, hostHeader, reqPath = "/") {
         port,
         path: reqPath,
         method: "GET",
-        headers: { Host: hostHeader },
+        headers: { Host: hostHeader, Authorization: stagingBasicAuthHeader() },
       },
       (res) => {
         let body = ""

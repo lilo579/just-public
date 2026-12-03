@@ -11,6 +11,10 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 
 import {
+  stagingBasicAuthHeader,
+  withStagingAuthVars,
+} from "./helpers/staging-basic-auth-test.mjs"
+import {
   TENANT_ALPHA,
   TENANT_BETA,
   TENANT_GAMMA,
@@ -44,11 +48,11 @@ async function freePort() {
 
 function startWrangler(port, vars) {
   /** Ensure fixture gate-off tests hit controlled 503, not a local .env payload URL. */
-  const merged = {
+  const merged = withStagingAuthVars({
     PUBLIC_SITE_PAYLOAD_URL: "",
     SUPABASE_ANON_KEY: "",
     ...vars,
-  }
+  })
   const varArgs = Object.entries(merged).flatMap(([k, v]) => ["--var", `${k}:${v}`])
   const child = spawn(
     process.execPath,
@@ -87,7 +91,7 @@ function startWrangler(port, vars) {
     async ready() {
       for (let i = 0; i < 120; i++) {
         try {
-          const res = await fetch(`http://127.0.0.1:${port}/health`)
+          const res = await fetch(`http://127.0.0.1:${port}/health`, { headers: { Authorization: stagingBasicAuthHeader() } })
           if (res.ok) return
         } catch {
           /* retry */
