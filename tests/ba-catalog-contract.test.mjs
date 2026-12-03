@@ -11,4 +11,12 @@ test('private, signed, remote, traversal image references denied',()=>{for(const
 test('available count and contact cannot be overridden by delivery input',()=>{for(const availability of ['reserved','sold','unavailable','preparing',null]){const s=sample();Object.assign(s.offers[0],{availability,availableQuantity:99,canInquire:true});const o=parseBaCatalog(s,host).offers[0];assert.equal(o.availableQuantity,0);assert.equal(o.canInquire,false);}});
 test('disabled path never calls transport; missing context fails closed',async()=>{let calls=0;const readByHost=()=>{calls++;return sample();};assert.equal((await loadBaCatalog({context,readByHost})).status,'disabled');assert.equal((await loadBaCatalog({enabled:true,context:null,readByHost})).status,'unavailable');assert.equal(calls,0);});
 test('verified host goes to injected server transport, mismatch and error fail closed',async()=>{let received;const ok=await loadBaCatalog({enabled:true,context,readByHost:async h=>{received=h;return sample();}});assert.equal(ok.status,'ok');assert.equal(received,host);for(const readByHost of [async()=>{throw Error('secret error');},async()=>({...sample(),host:'other.example'})]){const out=await loadBaCatalog({enabled:true,context,readByHost});assert.deepEqual(out,{status:'unavailable',offers:[]});}});
+test('production rejects visitor/canonical mismatch; staging safeMode delivers via primary',async()=>{
+ const prodMismatch={...context,requestHost:'alias.example',safeMode:false};
+ assert.deepEqual(await loadBaCatalog({enabled:true,context:prodMismatch,readByHost:async()=>sample()}),{status:'unavailable',offers:[]});
+ let received;
+ const staging={...context,requestHost:'just-public-staging.example.workers.dev',safeMode:true};
+ const out=await loadBaCatalog({enabled:true,context:staging,readByHost:async h=>{received=h;return sample();}});
+ assert.equal(out.status,'ok');assert.equal(received,host);
+});
 test('slow transport times out without stale available offer',async()=>{let signal;const out=await loadBaCatalog({enabled:true,context,timeoutMs:10,readByHost:(_host,options)=>{signal=options.signal;return new Promise(()=>{});}});assert.equal(out.status,'unavailable');assert.equal(signal.aborted,true);});

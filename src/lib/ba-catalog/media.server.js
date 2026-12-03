@@ -2,7 +2,7 @@ import {
   ensureBaMediaRequestContext,
   resolveBaCatalogSelection,
 } from './route.server.js';
-import { catalogHost } from './contract.js';
+import { baCatalogDeliveryHost } from './deliveryHost.js';
 import { createPublicSupabaseClient } from '../publicSupabase.js';
 
 const noStore = {
@@ -41,7 +41,7 @@ export async function deliverBaCatalogMedia({ request, params, locals }) {
   const gated = baMediaResponseForSelection(selection);
   if (gated) return gated;
 
-  const host = catalogHost(ctx.canonical?.host ?? ctx.requestHost);
+  const host = baCatalogDeliveryHost(ctx);
   const slug = params.slug ?? '';
   const image = params.image ?? '';
   const match = /^([a-f0-9-]{36})\.webp$/i.exec(image);
