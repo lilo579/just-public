@@ -22,19 +22,28 @@ import {
   resolvePublicRequestContext,
   shouldEmitServerTiming,
 } from "./lib/publicRequestContext.js"
+import { stagingBasicAuthGate } from "./lib/stagingBasicAuth.js"
 
 /**
  * Preview/staging indexing guard + ADR-SEO-001 Phase 4–6 request context.
  *
  * Phase 6: resolve payload/canonical once per request into Astro.locals;
  * fail closed for production public pages; no shared edge cache of authority.
+ *
+ * Staging temporary Basic Auth (Worker binding DEPLOY_ENV + secret) runs first.
+ * Static /_astro also needs the post-build fetch wrap in
+ * scripts/ops/patch-staging-worker-first-routes.mjs — the CF adapter serves
+ * manifest.assets via ASSETS before this middleware runs.
  */
 export const onRequest = defineMiddleware(async (context, next) => {
+  const locals = /** @type {Record<string, unknown>} */ (context.locals)
+  const stagingGate = stagingBasicAuthGate(context.request, locals)
+  if (stagingGate) return stagingGate
+
   const deployEnv = resolveDeployEnv(context.locals)
   const pathname = context.url.pathname
   const routeKind = classifyPublicRoute(pathname)
   const method = context.request.method.toUpperCase()
-  const locals = /** @type {Record<string, unknown>} */ (context.locals)
   const safeMode = isLeadIntakeSafeMode(deployEnv)
   const physicalHost = resolvePhysicalRequestHostFromRequest(
     context.request,

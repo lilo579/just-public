@@ -20,10 +20,17 @@ test("staging rehearsal workflow cannot promote traffic or mutate routing", asyn
   assert.match(active, /workflow_dispatch:/)
   assert.match(active, /wrangler versions upload --env staging/)
   assert.match(active, /wrangler deploy --dry-run --env staging/)
+  // Staging upload path must rebuild with auth patch + assert (not plain `astro build` alone).
+  assert.match(active, /npm run cf:build:staging-auth/)
+  assert.ok(
+    active.indexOf("cf:build:staging-auth") < active.indexOf("wrangler deploy --dry-run --env staging"),
+    "staging-auth build must precede staging dry-run",
+  )
   assert.doesNotMatch(active, /wrangler\s+versions\s+deploy\b/)
   assert.doesNotMatch(active, /wrangler\s+deploy\b(?!\s+--dry-run)/)
   assert.doesNotMatch(active, /\bdns_records\b|workers\/domains|custom domain/i)
 })
+
 
 test("safe-mode explicit host simulation bypasses physical preview authority", async () => {
   const middleware = await fs.readFile(path.join(root, "src/middleware.ts"), "utf8")

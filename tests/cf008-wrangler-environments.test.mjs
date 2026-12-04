@@ -61,13 +61,16 @@ test("CF-008: POC, staging, and production envs remain distinct and safe", async
   const staging = cfg.env?.staging
   assert.ok(staging, "env.staging required")
   assert.equal(staging.name, "just-public-staging")
-  assert.equal(staging.workers_dev, false)
+  // Staging homolog uses workers.dev URL; Access replaced by Worker Basic Auth gate.
+  assert.equal(staging.workers_dev, true)
   assert.equal(staging.preview_urls, true)
   assert.equal(staging.vars?.DEPLOY_ENV, "staging")
   assert.equal(staging.vars?.POC_FIXTURE_MODE, "false")
   assert.match(String(staging.vars?.PUBLIC_SITE_PAYLOAD_URL ?? ""), /public-site-payload/)
   assert.equal(staging.assets?.binding, "ASSETS")
   assert.equal(staging.assets?.directory, "./dist")
+  // Staging Basic Auth requires Worker-first so /_astro/* cannot bypass middleware.
+  assert.equal(staging.assets?.run_worker_first, true)
   assert.ok(!("routes" in staging) && !("route" in staging))
   assert.ok(!("domains" in staging) && !("domain" in staging))
 
@@ -84,6 +87,7 @@ test("CF-008: POC, staging, and production envs remain distinct and safe", async
   assert.notEqual(staging.vars?.SEO001_ENFORCE_PUBLICATION_INDEXING, "true")
   assert.equal(prod.assets?.binding, "ASSETS")
   assert.equal(prod.assets?.directory, "./dist")
+  assert.notEqual(prod.assets?.run_worker_first, true)
   // Custom Domain is remote-only; config must not declare routes/domains.
   assert.ok(!("routes" in prod) && !("route" in prod))
   assert.ok(!("domains" in prod) && !("domain" in prod))

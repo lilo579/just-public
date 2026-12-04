@@ -31,7 +31,11 @@
       },
       "assets": {
         "directory": "./dist",
-        "binding": "ASSETS"
+        "binding": "ASSETS",
+        // Boolean true → serve_directly=false + invoke Worker ahead of assets.
+        // Array form left serve_directly=true and /_astro could bypass auth.
+        // Pair with scripts/ops/patch-staging-worker-first-routes.mjs (empty _routes exclude + no-store headers).
+        "run_worker_first": true
       }
     },
     "production": {

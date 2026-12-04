@@ -6,6 +6,10 @@ import http from "node:http"
 import net from "node:net"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import {
+  stagingBasicAuthHeader,
+  withStagingAuthVars,
+} from "./helpers/staging-basic-auth-test.mjs"
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const workerEntry = path.join(root, "dist/_worker.js/index.js")
@@ -31,7 +35,7 @@ async function waitForHealth(port, attempts = 100) {
   let lastErr
   for (let i = 0; i < attempts; i++) {
     try {
-      const res = await fetch(`http://127.0.0.1:${port}/health`)
+      const res = await fetch(`http://127.0.0.1:${port}/health`, { headers: { Authorization: stagingBasicAuthHeader() } })
       if (res.ok) return res
       lastErr = new Error(`status ${res.status}`)
     } catch (err) {
@@ -69,7 +73,7 @@ function startMockPayloadServer() {
  * @param {{ port: number, vars?: Record<string, string> }} opts
  */
 function startWrangler({ port, vars = {} }) {
-  const varArgs = Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`])
+  const varArgs = Object.entries(withStagingAuthVars(vars)).flatMap(([k, v]) => ["--var", `${k}:${v}`])
   const child = spawn(
     process.execPath,
     [
@@ -149,7 +153,7 @@ async function probeHealth({
   try {
     await wrangler.ready()
     const before = mock.requests.length
-    const res = await fetch(`http://127.0.0.1:${port}/health`)
+    const res = await fetch(`http://127.0.0.1:${port}/health`, { headers: { Authorization: stagingBasicAuthHeader() } })
     assert.equal(res.status, 200)
     assert.match(res.headers.get("content-type") ?? "", /application\/json/)
     const body = await res.json()

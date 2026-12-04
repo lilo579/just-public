@@ -11,12 +11,17 @@ test('existing public branding drives safe logo, colours and typography without 
  assert.match(resolveBaSiteChrome({enabled:true,context,payload:changed}).style,/#123456/);
  assert.match(resolveBaSiteChrome({enabled:true,context,payload}).style,/hsl\(140 50% 30%\)/);
 });
-test('default off, cross-tenant, invalid host, signed logos and free CSS fail closed',()=>{
+test('default off, cross-tenant, production host mismatch, signed logos and free CSS fail closed',()=>{
  assert.equal(resolveBaSiteChrome({context,payload}),null);
  assert.equal(resolveBaSiteChrome({enabled:true,context,payload:{...payload,tenantId:'b'}}),null);
- assert.equal(resolveBaSiteChrome({enabled:true,context:{...context,requestHost:'other.example'},payload}),null);
+ assert.equal(resolveBaSiteChrome({enabled:true,context:{...context,requestHost:'other.example',safeMode:false},payload}),null);
  const bad=structuredClone(payload);bad.source.meta.branding.logoHorizontalUrl='https://x.example/storage/v1/object/sign/x?token=SECRET';bad.source.meta.branding.primaryColor='red;url(https://evil.example)';
  const out=resolveBaSiteChrome({enabled:true,context,payload:bad});assert.equal(out.logoUrl,'');assert.doesNotMatch(out.style,/evil|url\(/);
+});
+test('staging safeMode allows verified secondary visitor host with primary delivery chrome',()=>{
+ const staging={...context,requestHost:'just-public-staging.example.workers.dev',safeMode:true};
+ const out=resolveBaSiteChrome({enabled:true,context:staging,payload});
+ assert.equal(out.logoUrl,'https://assets.example/logo.png');
 });
 test('disabled integration does not query anything; existing tenants remain outside BA path',async()=>{
  const client={rpc(){throw Error('must not call');}};
