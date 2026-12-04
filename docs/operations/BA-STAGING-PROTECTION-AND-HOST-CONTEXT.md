@@ -15,8 +15,18 @@ Evidence (Hub ops ledger): see linked `just-auth-nexus` docs under `docs/operati
 |---|---|---|
 | `stagingBasicAuth.js` + middleware gate | **Temporary staging only** | Gate no-ops unless Worker `DEPLOY_ENV === "staging"` **and** secret `STAGING_BASIC_AUTH` |
 | `wrangler.jsonc` `env.staging.assets.run_worker_first` | **Staging only** | `env.production` assets block unchanged |
-| `scripts/ops/patch-staging-worker-first-routes.mjs` + `cf:build:staging-auth` | **Staging deploy recipe** | Not invoked for production deploy |
+| `scripts/ops/patch-staging-worker-first-routes.mjs` + `assert-staging-auth-dist.mjs` | **Staging deploy recipe (fail-closed)** | Not invoked for production deploy |
 | `baCatalogDeliveryHost` + load/chrome/media wiring | **Shared library** | Production remains fail-closed on visitor/canonical mismatch; secondary-host relaxation **only** when server `safeMode === true` (preview\|staging from `DEPLOY_ENV`) |
+
+## Staging deploy command (required)
+
+| Command | Role |
+|---|---|
+| `npm run cf:deploy:staging` | **Standard** staging deploy: `cf:build:staging-auth` → assert → `wrangler deploy --env staging` |
+| `npm run cf:build:staging-auth` | Build + patch + **assert** (exit 1 if `/_astro` exclude, fetch wrap, auth module, or no-store headers missing) |
+| `npm run cf:deploy:staging:dry-run` | Same build+assert, dry-run only |
+
+Do **not** deploy staging with plain `astro build` / `wrangler deploy --env staging` alone — assert aborts when protection is absent.
 
 ## safeMode cannot be visitor-activated
 

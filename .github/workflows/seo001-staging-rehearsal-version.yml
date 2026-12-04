@@ -54,15 +54,20 @@ jobs:
           npm run build
           npm test
 
+      - name: Staging auth build (patch + fail-closed verify)
+        run: npm run cf:build:staging-auth
+
       - name: Staging dry-run
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
+          # Uses dist already verified by cf:build:staging-auth — do not rebuild plain.
           npx wrangler deploy --dry-run --env staging | tee /tmp/staging-dry-run.txt
           grep -q 'DEPLOY_ENV ("staging")' /tmp/staging-dry-run.txt
           grep -q 'POC_FIXTURE_MODE ("false")' /tmp/staging-dry-run.txt
+
 
       - name: Snapshot production deployment
         env:

@@ -7,11 +7,13 @@
  * 4) fetch() wrapper — @astrojs/cloudflare serves manifest.assets via ASSETS
  *    before middleware, so middleware alone cannot protect /_astro/*
  *
- * Call after `astro build` and before `wrangler deploy --env staging`.
+ * Invoked only via `npm run cf:build:staging-auth` / `npm run cf:deploy:staging`.
+ * Those scripts also run `assert-staging-auth-dist.mjs` (fail-closed).
  */
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { assertStagingAuthDist } from "./assert-staging-auth-dist.mjs"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 const dist = resolve(root, "dist")
@@ -83,6 +85,14 @@ export { __astrojsSsrVirtualEntry as default, pageMap };
   writeFileSync(workerIndexPath, index)
 }
 
+const verified = assertStagingAuthDist(dist)
+if (!verified.ok) {
+  console.error(
+    JSON.stringify({ ok: false, phase: "post-patch-verify", errors: verified.errors }, null, 2),
+  )
+  process.exit(1)
+}
+
 console.log(
   JSON.stringify({
     ok: true,
@@ -90,5 +100,6 @@ console.log(
     excludeAfter: routes.exclude,
     workerWrap: true,
     authModule: "dist/_worker.js/stagingBasicAuth.mjs",
+    verified: verified.checks,
   }),
 )
