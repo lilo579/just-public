@@ -1,0 +1,53 @@
+---
+import BaHeader from './BaHeader.astro';
+import BaFooter from './BaFooter.astro';
+import { baChromeView, baFooterContacts } from '../../lib/ba-catalog/view.js';
+import { catalogCategories, listableOffers } from '../../lib/ba-catalog/browse.js';
+
+const { chrome = null, payload = null, offers = [], catalogQuery = null, surface } = Astro.props as {
+  chrome?: unknown;
+  payload?: unknown;
+  offers?: { availability: string; category: string; publishedAt: string; slug: string; photos: { src: string; alt: string }[] }[];
+  catalogQuery?: unknown;
+  surface: 'home' | 'catalogo' | 'peca';
+};
+const view = baChromeView(chrome);
+const categories = catalogCategories(offers);
+const listableCount = listableOffers(offers).length;
+const contacts = baFooterContacts(payload);
+---
+<div class="ba-theme" id="top" data-ba-catalog={surface}>
+  <BaHeader
+    logoUrl={view.logoUrl}
+    companyName={view.companyName}
+    categories={categories}
+    listableCount={listableCount}
+    catalogQuery={catalogQuery}
+  />
+  <slot />
+  <BaFooter
+    logoUrl={view.footerLogoUrl}
+    companyName={view.companyName}
+    contacts={contacts}
+    hasCategories={categories.length > 0}
+  />
+</div>
+
+<script>
+  // Listing position survives piece → back even when the page is not kept in bfcache.
+  // Stored only on the current history entry (tab memory), never in storage or the URL.
+  document.addEventListener('click', (event) => {
+    const link = (event.target as Element | null)?.closest?.('a[data-ba-piece-link]');
+    if (!link) return;
+    history.replaceState({ ...(history.state || {}), baScrollY: window.scrollY }, '');
+  });
+  const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+  const savedY = history.state?.baScrollY;
+  if (navigation?.type === 'back_forward' && typeof savedY === 'number') {
+    const restore = () => {
+      if (Math.abs(window.scrollY - savedY) > 4) window.scrollTo(0, savedY);
+    };
+    if (document.readyState === 'complete') restore();
+    else window.addEventListener('load', restore, { once: true });
+  }
+</script>

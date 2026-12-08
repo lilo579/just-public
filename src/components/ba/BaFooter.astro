@@ -1,0 +1,50 @@
+---
+/**
+ * BA footer. Contacts render only when the tenant's public payload provides them.
+ * Sell and institutional links stay out until their destinations are approved and live.
+ */
+import { BA_CATALOG_PATH } from '../../lib/ba-catalog/browse.js';
+
+const { logoUrl = '', companyName = 'Bons Achados', contacts = [], hasCategories = false } = Astro.props as {
+  logoUrl?: string;
+  companyName?: string;
+  contacts?: { kind: string; label: string; href: string; external: boolean }[];
+  hasCategories?: boolean;
+};
+const year = new Date().getFullYear();
+---
+<footer class="ba-footer">
+  <div class="ba-wrap ba-footer__inner">
+    <div class="ba-footer__grid">
+      <div>
+        <a class="ba-footer__logo" href="/" aria-label={`${companyName} — voltar ao início`}>
+          {logoUrl ? <img src={logoUrl} alt={companyName} loading="lazy" /> : <span class="ba-wordmark">{companyName}</span>}
+        </a>
+      </div>
+      <div class="ba-footer__groups">
+        <nav aria-labelledby="ba-footer-explore">
+          <h2 id="ba-footer-explore" class="ba-footer__group-title">Explore</h2>
+          <ul class="ba-footer__links">
+            <li><a href={BA_CATALOG_PATH}>Todos os achados</a></li>
+            {hasCategories && <li><a href="/#categorias">Categorias</a></li>}
+          </ul>
+        </nav>
+        {contacts.length > 0 && (
+          <section aria-labelledby="ba-footer-contact">
+            <h2 id="ba-footer-contact" class="ba-footer__group-title">Fale com a gente</h2>
+            <ul class="ba-footer__links">
+              {contacts.map((link) => (
+                <li>
+                  <a href={link.href} {...(link.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{link.label}</a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
+    </div>
+    <div class="ba-footer__bottom">
+      <p>© {year} {companyName}</p>
+    </div>
+  </div>
+</footer>

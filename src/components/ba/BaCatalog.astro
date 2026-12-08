@@ -1,0 +1,264 @@
+---
+/**
+ * Shared BA catalog ("Todos os achados" / "Novidades"). Everything is a GET URL:
+ * filters, order and search survive reload, share and back/forward.
+ */
+import BaIcon from './BaIcon.astro';
+import BaProductCard from './BaProductCard.astro';
+import {
+  BA_CATALOG_PATH,
+  CATALOG_SORTS,
+  activeFilters,
+  applyCatalog,
+  catalogHref,
+  catalogTitle,
+  clearFilters,
+  countLabel,
+  listableOffers,
+  matchesSearch,
+  withoutFilter,
+} from '../../lib/ba-catalog/browse.js';
+
+const { offers, query, categories } = Astro.props as { offers: any[]; query: any; categories: string[] };
+const listable = listableOffers(offers);
+const results = applyCatalog(offers, query);
+const title = catalogTitle(query);
+const filters = activeFilters(query);
+const drawerFilterCount = filters.filter((item) => item.key !== 'q').length;
+const state = listable.length === 0 ? 'unpublished' : results.length === 0 ? 'none' : 'results';
+const clearHref = catalogHref(clearFilters(query));
+const countData = JSON.stringify(
+  listable.filter((offer) => matchesSearch(offer, query.q)).map((offer) => [offer.category, offer.priceCents, offer.availability === 'available' ? 1 : 0]),
+).replace(/</g, '\\u003c');
+const sortHidden: [string, string][] = [];
+if (query.q) sortHidden.push(['q', query.q]);
+if (query.category) sortHidden.push(['categoria', query.category]);
+if (query.min !== null) sortHidden.push(['preco_min', String(query.min)]);
+if (query.max !== null) sortHidden.push(['preco_max', String(query.max)]);
+if (query.onlyAvailable) sortHidden.push(['disponiveis', '1']);
+---
+<main class="ba-wrap ba-catalog">
+  <h1 class="ba-serif ba-catalog__title">{title}</h1>
+
+  {state !== 'unpublished' && (
+    <div class="ba-toolbar">
+      <div class="ba-toolbar__controls">
+        <button type="button" class="ba-filter-btn" aria-haspopup="dialog" aria-controls="ba-filter" data-ba-filter-open>
+          <BaIcon name="sliders" />Filtrar
+          {drawerFilterCount > 0 && (
+            <span class="ba-filter-btn__count"><span class="ba-sr-only">: </span>{drawerFilterCount}<span class="ba-sr-only"> {drawerFilterCount === 1 ? 'filtro ativo' : 'filtros ativos'}</span></span>
+          )}
+        </button>
+        <form class="ba-sort" action={BA_CATALOG_PATH} method="get" data-ba-sort>
+          {sortHidden.map(([name, value]) => <input type="hidden" name={name} value={value} />)}
+          {query.novidades && <input type="hidden" name="vista" value="novidades" data-ba-vista />}
+          <label class="ba-sort__label" for="ba-sort">Ordenar</label>
+          <select id="ba-sort" class="ba-select" name="ordem">
+            {CATALOG_SORTS.map((item) => <option value={item.value} selected={item.value === query.sort}>{item.label}</option>)}
+          </select>
+          <noscript><button type="submit" class="ba-quiet">Aplicar</button></noscript>
+        </form>
+      </div>
+      <div class="ba-toolbar__summary">
+        <p class="ba-result-count" role="status" tabindex="-1">{countLabel(results.length)}</p>
+        {filters.length > 0 && (
+          <ul class="ba-chips" aria-label="Filtros aplicados">
+            {filters.map((item) => (
+              <li>
+                <a class="ba-chip" href={catalogHref(withoutFilter(query, item.key))} aria-label={`Remover filtro: ${item.label}`}>
+                  <span class="ba-chip__inner"><span>{item.label}</span><BaIcon name="x" /></span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+        {filters.length > 0 && <a class="ba-quiet" href={clearHref}>Limpar filtros</a>}
+      </div>
+    </div>
+  )}
+
+  <h2 class="ba-sr-only">Resultados</h2>
+  {state === 'results' && (
+    <div class="ba-grid">
+      {results.map((offer, index) => <BaProductCard offer={offer} variant="catalog" eager={index < 4} />)}
+    </div>
+  )}
+  {state === 'none' && (
+    <section class="ba-state">
+      <p class="ba-serif ba-state__title">{query.q ? `Nenhum achado para “${query.q}”` : 'Nenhum achado com esses filtros'}</p>
+      <p class="ba-state__text">
+        {filters.length > 1 ? 'Tente outra busca ou remova algum filtro.' : query.q ? 'Tente outro termo ou veja todos os achados.' : 'Remova o filtro para ver outros achados.'}
+      </p>
+      <a class="ba-btn-primary" href={clearHref}>Limpar filtros</a>
+    </section>
+  )}
+  {state === 'unpublished' && (
+    <section class="ba-state">
+      <p class="ba-serif ba-state__title">Ainda não há achados publicados</p>
+      <p class="ba-state__text">Quando houver peças publicadas, elas aparecem aqui.</p>
+      <a class="ba-quiet" href="/">Voltar ao início</a>
+    </section>
+  )}
+</main>
+
+{state !== 'unpublished' && (
+  <dialog id="ba-filter" class="ba-filter" aria-labelledby="ba-filter-title">
+    <div class="ba-filter__head">
+      <h2 id="ba-filter-title" class="ba-serif ba-filter__title">Filtrar</h2>
+      <button type="button" class="ba-icon-btn" aria-label="Fechar filtros sem aplicar" data-ba-filter-cancel><BaIcon name="x" /></button>
+    </div>
+    <form action={BA_CATALOG_PATH} method="get" novalidate data-ba-get data-ba-filter-form>
+      {query.novidades && <input type="hidden" name="vista" value="novidades" />}
+      {query.q && <input type="hidden" name="q" value={query.q} />}
+      {query.sort !== 'recentes' && <input type="hidden" name="ordem" value={query.sort} />}
+      <div class="ba-filter__body">
+        <fieldset>
+          <legend>Categoria</legend>
+          <div class="ba-options">
+            <label class="ba-option"><input type="radio" name="categoria" value="" checked={!query.category} />Todas as categorias</label>
+            {categories.map((name) => (
+              <label class="ba-option"><input type="radio" name="categoria" value={name} checked={query.category === name} />{name}</label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Preço <span>(opcional)</span></legend>
+          <div class="ba-price-grid">
+            <div>
+              <label for="ba-cat-min">Mínimo</label>
+              <div class="ba-price-field"><span aria-hidden="true">R$</span><input id="ba-cat-min" class="ba-input" name="preco_min" inputmode="numeric" autocomplete="off" value={query.min ?? ''} /></div>
+            </div>
+            <div>
+              <label for="ba-cat-max">Máximo</label>
+              <div class="ba-price-field"><span aria-hidden="true">R$</span><input id="ba-cat-max" class="ba-input" name="preco_max" inputmode="numeric" autocomplete="off" value={query.max ?? ''} /></div>
+            </div>
+          </div>
+          <p id="ba-cat-price-error" class="ba-field-error" role="alert" hidden></p>
+        </fieldset>
+        <label class="ba-option"><input type="checkbox" name="disponiveis" value="1" checked={query.onlyAvailable} />Somente disponíveis</label>
+        <button type="button" class="ba-quiet" data-ba-filter-clear hidden>Desmarcar tudo</button>
+      </div>
+      <div class="ba-filter__foot">
+        <button type="button" class="ba-btn-outline" data-ba-filter-cancel>Cancelar</button>
+        <button type="submit" class="ba-btn-primary"><span aria-live="polite" data-ba-filter-count>Ver {countLabel(results.length)}</span></button>
+      </div>
+    </form>
+    <script type="application/json" id="ba-filter-data" set:html={countData} />
+  </dialog>
+)}
+
+<script>
+  import { countLabel, parsePrice } from '../../lib/ba-catalog/browse.js';
+
+  const dialog = document.getElementById('ba-filter') as HTMLDialogElement | null;
+  const form = dialog?.querySelector<HTMLFormElement>('[data-ba-filter-form]');
+  if (dialog && form) {
+    const rows: [string, number, number][] = JSON.parse(document.getElementById('ba-filter-data')?.textContent || '[]');
+    const minInput = form.querySelector<HTMLInputElement>('[name="preco_min"]')!;
+    const maxInput = form.querySelector<HTMLInputElement>('[name="preco_max"]')!;
+    const available = form.querySelector<HTMLInputElement>('[name="disponiveis"]')!;
+    const errorBox = form.querySelector<HTMLElement>('#ba-cat-price-error')!;
+    const countBox = form.querySelector<HTMLElement>('[data-ba-filter-count]')!;
+    const clearButton = form.querySelector<HTMLButtonElement>('[data-ba-filter-clear]')!;
+    const trigger = document.querySelector<HTMLElement>('[data-ba-filter-open]');
+
+    const selectedCategory = () => form.querySelector<HTMLInputElement>('[name="categoria"]:checked')?.value || '';
+    const priceError = () => {
+      const minText = minInput.value.trim();
+      const maxText = maxInput.value.trim();
+      const min = parsePrice(minText);
+      const max = parsePrice(maxText);
+      if ((minText && min === null) || (maxText && max === null)) return 'Informe o preço só com números, por exemplo 1500.';
+      if (min !== null && max !== null && min > max) return 'O preço mínimo não pode ser maior que o máximo.';
+      return '';
+    };
+    const showError = (message: string) => {
+      errorBox.textContent = message;
+      errorBox.hidden = !message;
+      for (const input of [minInput, maxInput]) {
+        if (message) {
+          input.setAttribute('aria-invalid', 'true');
+          input.setAttribute('aria-describedby', 'ba-cat-price-error');
+        } else {
+          input.removeAttribute('aria-invalid');
+          input.removeAttribute('aria-describedby');
+        }
+      }
+    };
+    const refresh = () => {
+      const category = selectedCategory();
+      const error = priceError();
+      const min = error ? null : parsePrice(minInput.value);
+      const max = error ? null : parsePrice(maxInput.value);
+      const count = rows.filter(([cat, cents, isAvailable]) =>
+        (!category || cat === category) &&
+        (min === null || cents >= min * 100) &&
+        (max === null || cents <= max * 100) &&
+        (!available.checked || isAvailable === 1),
+      ).length;
+      countBox.textContent = `Ver ${countLabel(count)}`;
+      clearButton.hidden = !(category || minInput.value.trim() || maxInput.value.trim() || available.checked);
+    };
+    const discard = () => {
+      form.reset();
+      showError('');
+      refresh();
+      dialog.close();
+    };
+
+    trigger?.addEventListener('click', () => {
+      form.reset();
+      showError('');
+      refresh();
+      dialog.showModal();
+    });
+    dialog.querySelectorAll('[data-ba-filter-cancel]').forEach((button) => button.addEventListener('click', discard));
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      discard();
+    });
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog) discard();
+    });
+    dialog.addEventListener('close', () => trigger?.focus());
+    form.addEventListener('input', () => {
+      if (!errorBox.hidden) showError(priceError());
+      refresh();
+    });
+    clearButton.addEventListener('click', () => {
+      form.querySelector<HTMLInputElement>('[name="categoria"][value=""]')!.checked = true;
+      minInput.value = '';
+      maxInput.value = '';
+      available.checked = false;
+      showError('');
+      refresh();
+    });
+    form.addEventListener('submit', (event) => {
+      const error = priceError();
+      if (error) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        showError(error);
+        minInput.focus();
+        return;
+      }
+      minInput.value = parsePrice(minInput.value)?.toString() ?? '';
+      maxInput.value = parsePrice(maxInput.value)?.toString() ?? '';
+    }, { capture: true });
+  }
+
+  const sortForm = document.querySelector<HTMLFormElement>('[data-ba-sort]');
+  const sortSelect = sortForm?.querySelector<HTMLSelectElement>('select[name="ordem"]');
+  if (sortForm && sortSelect) {
+    sortSelect.addEventListener('change', () => {
+      const vista = sortForm.querySelector<HTMLInputElement>('[data-ba-vista]');
+      if (vista) vista.disabled = sortSelect.value !== 'recentes';
+      sortSelect.disabled = sortSelect.value === 'recentes';
+      sortForm.submit();
+      setTimeout(() => {
+        sortSelect.disabled = false;
+        if (vista) vista.disabled = false;
+      }, 0);
+    });
+  }
+</script>

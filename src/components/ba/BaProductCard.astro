@@ -1,0 +1,23 @@
+---
+import BaStatusBadge from './BaStatusBadge.astro';
+import { formatBRL, piecePath } from '../../lib/ba-catalog/browse.js';
+
+const { offer, variant = 'home', eager = false } = Astro.props as {
+  offer: { slug: string; title: string; priceCents: number; availability: string; photos: { src: string; alt: string }[] };
+  variant?: 'home' | 'catalog';
+  eager?: boolean;
+};
+const photo = offer.photos[0];
+---
+<a class="ba-card" href={piecePath(offer.slug)} data-ba-piece-link>
+  <div class:list={['ba-media', variant === 'catalog' ? 'ba-media--square' : 'ba-media--portrait ba-zoomable']}>
+    <img src={photo.src} alt={photo.alt || offer.title} loading={eager ? 'eager' : 'lazy'} decoding="async" />
+    {offer.availability === 'reserved' && (
+      <div class="ba-badge-slot"><BaStatusBadge availability={offer.availability} /></div>
+    )}
+  </div>
+  <div class="ba-card__body">
+    <h3 class="ba-card__title">{offer.title}</h3>
+    <p class="ba-card__price">{formatBRL(offer.priceCents)}</p>
+  </div>
+</a>

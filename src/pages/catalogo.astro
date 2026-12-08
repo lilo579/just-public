@@ -21,12 +21,16 @@ import { createPublicSupabaseClient } from "../lib/publicSupabase.js";
 import { HostResolutionError, resolveRequestHost } from "../lib/publicHomepage";
 import { loadCatalogPublicChrome } from "../lib/loadCatalogPublicChrome.js";
 import { resolveChromeCanonicalUrl } from "../lib/canonicalAuthority.js";
-import { loadBaCatalogForRequest, availabilityLabel } from "../lib/ba-catalog/route.server.js";
+import { loadBaCatalogForRequest } from "../lib/ba-catalog/route.server.js";
 import {
   isBaCatalogSurfaceActive,
   isBaCatalogSurfaceUnavailable,
   shouldLoadSharedProductsCatalog,
 } from "../lib/ba-catalog/route-policy.js";
+import { catalogTitle, categoryNames, parseCatalogParams } from "../lib/ba-catalog/browse.js";
+import BaHeadAssets from "../components/ba/BaHeadAssets.astro";
+import BaShell from "../components/ba/BaShell.astro";
+import BaCatalog from "../components/ba/BaCatalog.astro";
 
 const requestUrl = new URL(Astro.request.url);
 let host: string;
@@ -74,15 +78,10 @@ if (isBaCatalogSurfaceUnavailable(baCatalog.status)) {
   });
 }
 const useBaCatalog = isBaCatalogSurfaceActive(baCatalog.status);
-const baQuery = (requestUrl.searchParams.get("q") || "").trim().toLowerCase();
-const baEstado = requestUrl.searchParams.get("estado") || "";
-const baOffers = useBaCatalog
-  ? baCatalog.offers.filter((o) => {
-      if (baEstado && o.availability !== baEstado) return false;
-      if (!baQuery) return true;
-      return `${o.title} ${o.category} ${o.description}`.toLowerCase().includes(baQuery);
-    })
-  : [];
+const baCategories = useBaCatalog ? categoryNames(baCatalog.offers) : [];
+const baQuery = useBaCatalog ? parseCatalogParams(requestUrl.searchParams, baCategories) : null;
+const baPayload =
+  useBaCatalog && Astro.locals.publicSitePayloadHost === host ? Astro.locals.publicSitePayload : null;
 
 let filters = readCatalogFilters(requestUrl.searchParams);
 let isCollectionMode = Boolean(filters.collection);
@@ -147,7 +146,7 @@ const {
 const cmsTitle = chrome.catalogHeroTitle || "Catálogo";
 const cmsSubtitle = chrome.catalogHeroSubtitle || "";
 const pageTitle = useBaCatalog
-  ? cmsTitle
+  ? catalogTitle(baQuery)
   : (isCollectionMode && activeCollection?.name) ||
     activeLine?.name ||
     effectiveCategory?.name ||
@@ -157,15 +156,11 @@ const baChrome = useBaCatalog ? baCatalog.chrome : null;
 const companyName = baChrome?.companyName || chrome.companyName;
 const logoUrl = baChrome?.logoUrl || chrome.logoUrl;
 const pageUrl = canonicalResolved.canonicalUrl;
-const fontLoadUrl =
-  (typeof baChrome?.fontLoadUrl === "string" && baChrome.fontLoadUrl) ||
-  (typeof chrome.tokens?.__fontLoadUrl === "string" ? chrome.tokens.__fontLoadUrl : null);
-const baNavItems = useBaCatalog
-  ? [
-      { label: "Início", href: "/" },
-      { label: "Catálogo", href: "/catalogo" },
-    ]
-  : navItems;
+const fontLoadUrl = useBaCatalog
+  ? null
+  : typeof chrome.tokens?.__fontLoadUrl === "string"
+    ? chrome.tokens.__fontLoadUrl
+    : null;
 ---
 
 <html lang="pt-BR" data-f3-presentation={useBaCatalog ? undefined : "f3.presentation.grid_v1"} data-ba-catalog={useBaCatalog ? "catalogo" : undefined}>
@@ -180,10 +175,14 @@ const baNavItems = useBaCatalog
       twitterCard={chrome.ogImage ? "summary_large_image" : "summary"}
       fontLoadUrl={fontLoadUrl}
     />
-    {baChrome?.style ? <style set:html={`:root{${baChrome.style}}`} /> : null}
-    <link rel="stylesheet" href={catalogF3CssUrl} />
+    {useBaCatalog ? <BaHeadAssets /> : <link rel="stylesheet" href={catalogF3CssUrl} />}
   </head>
-  <body class="catalog-browse">
+  <body class={useBaCatalog ? undefined : "catalog-browse"}>
+    {useBaCatalog ? (
+      <BaShell chrome={baChrome} payload={baPayload} offers={baCatalog.offers} catalogQuery={baQuery} surface="catalogo">
+        <BaCatalog offers={baCatalog.offers} query={baQuery} categories={baCategories} />
+      </BaShell>
+    ) : (
     <SiteTheme tokens={chrome.tokens}>
       <Header
         siteTitle={companyName}
@@ -193,7 +192,7 @@ const baNavItems = useBaCatalog
         pillChrome={false}
         overHero={false}
         ctaLabel={chrome.headerCtaLabel}
-        navItems={baNavItems}
+        navItems={navItems}
         chrome="shop"
         showCta={false}
       />
@@ -208,31 +207,7 @@ const baNavItems = useBaCatalog
           </div>
         </header>
 
-        {useBaCatalog ? (
-          <section class="shop-catalog__section">
-            <div class="shop-catalog__wrap">
-              {baOffers.length === 0 ? (
-                <div class="catalog-empty" role="status">
-                  <p>Nenhuma peça publicada neste momento.</p>
-                </div>
-              ) : (
-                <div class="shop-catalog__grid">
-                  {baOffers.map((offer, index) => (
-                    <CatalogProductCard
-                      href={`/peca/${offer.slug}`}
-                      title={offer.title}
-                      subtitle={offer.category || availabilityLabel(offer.availability)}
-                      imageUrl={offer.imageUrl}
-                      price={offer.priceCents / 100}
-                      aspect="card"
-                      loading={index < 8 ? "eager" : "lazy"}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-          </section>
-        ) : isCollectionMode ? (
+        {isCollectionMode ? (
           <section class="shop-catalog__section">
             <div class="shop-catalog__wrap">
               {!activeCollection || missingCollection ? (
@@ -364,5 +339,6 @@ const baNavItems = useBaCatalog
       />
       {chrome.whatsappHref && <WhatsAppFloat href={chrome.whatsappHref} />}
     </SiteTheme>
+    )}
   </body>
 </html>
