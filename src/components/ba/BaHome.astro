@@ -1,0 +1,127 @@
+---
+/**
+ * BA home: "Acabaram de chegar", "Categorias", "Encontre seu achado".
+ * The "Tem uma peça para vender?" band is withheld until the sell-request flow exists in the Hub.
+ */
+import BaIcon from './BaIcon.astro';
+import BaStatusBadge from './BaStatusBadge.astro';
+import BaProductCard from './BaProductCard.astro';
+import {
+  BA_CATALOG_PATH,
+  arrivalOffers,
+  catalogCategories,
+  catalogCategoryHref,
+  catalogNovidadesHref,
+  piecePath,
+  selectHomeOffers,
+} from '../../lib/ba-catalog/browse.js';
+
+const { offers } = Astro.props as { offers: any[] };
+const arrivals = arrivalOffers(offers);
+const categories = catalogCategories(offers);
+const gridOffers = selectHomeOffers(offers);
+const empty = arrivals.length === 0 && gridOffers.length === 0;
+---
+<main class="ba-home" data-renderer="ba-catalog">
+  {empty ? (
+    <section class="ba-wrap ba-state">
+      <h1 class="ba-serif ba-state__title">Ainda não há achados publicados</h1>
+      <p class="ba-state__text">Quando houver peças publicadas, elas aparecem aqui.</p>
+    </section>
+  ) : (
+    <>
+      <h1 class="ba-sr-only">Bons achados</h1>
+      {arrivals.length > 0 && (
+        <section class="ba-wrap ba-arrivals" aria-labelledby="ba-new">
+          <h2 id="ba-new" class="ba-serif ba-arrivals__title">
+            <a class="ba-head-mobile" href={catalogNovidadesHref}><span><span class="ba-nowrap">Acabaram</span> <span class="ba-nowrap">de chegar</span></span><BaIcon name="chevron-right" /></a>
+            <span class="ba-head-desk"><span class="ba-nowrap">Acabaram</span> <span class="ba-nowrap">de chegar</span></span>
+          </h2>
+          <a class="ba-link ba-head-more" href={catalogNovidadesHref}>Veja todos</a>
+          <div class="ba-rail-wrap" data-ba-rail>
+            <button type="button" class="ba-rail-arrow ba-rail-arrow--prev" aria-label="Anterior" data-dir="-1" disabled><BaIcon name="chevron-left" /></button>
+            <button type="button" class="ba-rail-arrow ba-rail-arrow--next" aria-label="Próximo" data-dir="1"><BaIcon name="chevron-right" /></button>
+            <ul class="ba-rail ba-rail--arrivals">
+              {arrivals.map((offer, index) => (
+                <li>
+                  <a class="ba-card" href={piecePath(offer.slug)} data-ba-piece-link>
+                    <div class:list={['ba-media ba-media--square ba-zoomable', offer.availability === 'sold' && 'ba-media--sold']}>
+                      <img src={offer.photos[0].src} alt={offer.photos[0].alt || offer.title} loading={index < 3 ? 'eager' : 'lazy'} decoding="async" />
+                      {offer.availability !== 'available' && (
+                        <div class="ba-badge-slot"><BaStatusBadge availability={offer.availability} /></div>
+                      )}
+                    </div>
+                    <div class="ba-arrival__caption">
+                      {offer.brand && <p class="ba-arrival__brand">{offer.brand}</p>}
+                      <h3 class="ba-serif ba-arrival__title">{offer.title}</h3>
+                    </div>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
+
+      {categories.length > 0 && (
+        <section id="categorias" class="ba-wrap ba-cats" aria-labelledby="ba-cats">
+          <h2 id="ba-cats" class="ba-serif ba-h2">Categorias</h2>
+          <div class="ba-rail-wrap ba-rail-wrap--cats" data-ba-rail>
+            <button type="button" class="ba-rail-arrow ba-rail-arrow--prev" aria-label="Categorias anteriores" aria-controls="ba-category-rail" data-dir="-1" disabled><BaIcon name="chevron-left" /></button>
+            <button type="button" class="ba-rail-arrow ba-rail-arrow--next" aria-label="Próximas categorias" aria-controls="ba-category-rail" data-dir="1"><BaIcon name="chevron-right" /></button>
+            <ul id="ba-category-rail" class="ba-rail ba-rail--cats">
+              {categories.map((category) => (
+                <li>
+                  <a class="ba-cat" href={catalogCategoryHref(category.name)} aria-label={`Ver ${category.name} no catálogo`}>
+                    <div class="ba-media ba-media--square ba-zoomable">
+                      <img src={category.cover.src} alt="" loading="lazy" decoding="async" />
+                    </div>
+                    <h3 class="ba-cat__name">{category.name}</h3>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
+
+      {gridOffers.length > 0 && (
+        <section id="acervo" class="ba-wrap ba-acervo" aria-labelledby="ba-all">
+          <h2 id="ba-all" class="ba-serif ba-h2">
+            <a class="ba-head-mobile" href={BA_CATALOG_PATH} aria-label="Encontre seu achado — ver todos os achados"><span>Encontre seu <span class="ba-keep">achado</span></span><BaIcon name="chevron-right" /></a>
+            <span class="ba-head-desk">Encontre seu achado</span>
+          </h2>
+          <a class="ba-link ba-head-more" href={BA_CATALOG_PATH}>Veja todos</a>
+          <div class="ba-grid">
+            {gridOffers.map((offer, index) => <BaProductCard offer={offer} variant="home" eager={index < 2} />)}
+          </div>
+          <div class="ba-acervo__more">
+            <a class="ba-pill" href={BA_CATALOG_PATH}>Ver todos os achados <BaIcon name="arrow-right" /></a>
+          </div>
+        </section>
+      )}
+    </>
+  )}
+</main>
+
+<script>
+  document.querySelectorAll<HTMLElement>('[data-ba-rail]').forEach((wrap) => {
+    const rail = wrap.querySelector<HTMLElement>('.ba-rail');
+    const prev = wrap.querySelector<HTMLButtonElement>('[data-dir="-1"]');
+    const next = wrap.querySelector<HTMLButtonElement>('[data-dir="1"]');
+    if (!rail || !prev || !next) return;
+    const update = () => {
+      const start = rail.scrollLeft <= 2;
+      const end = rail.scrollLeft + rail.clientWidth >= rail.scrollWidth - 2;
+      wrap.dataset.overflow = String(!(start && end));
+      prev.disabled = start;
+      next.disabled = end;
+    };
+    const step = (dir: number) => rail.scrollBy({ left: dir * rail.clientWidth * 0.8, behavior: 'smooth' });
+    prev.addEventListener('click', () => step(-1));
+    next.addEventListener('click', () => step(1));
+    rail.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    update();
+  });
+</script>

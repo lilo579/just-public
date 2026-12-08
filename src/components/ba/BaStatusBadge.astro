@@ -1,0 +1,13 @@
+---
+/** Reserved/sold always carry icon + text, never colour alone. Available shows no badge. */
+import BaIcon from './BaIcon.astro';
+const { availability } = Astro.props as { availability: string };
+const reserved = availability === 'reserved';
+const sold = availability === 'sold';
+---
+{(reserved || sold) && (
+  <span class:list={['ba-badge', reserved ? 'ba-badge--reserved' : 'ba-badge--sold']}>
+    <BaIcon name={reserved ? 'clock' : 'ban'} />
+    {reserved ? 'Reservado' : 'Vendido'}
+  </span>
+)}

@@ -1,0 +1,178 @@
+---
+/**
+ * BA header. Search is a plain GET to /catalogo (works without JS); on the catalog it
+ * keeps the current filters and order. Categories come from listable offers only.
+ * No sell CTA until the Hub sell-request destination exists.
+ */
+import BaIcon from './BaIcon.astro';
+import { BA_CATALOG_PATH, catalogCategoryHref } from '../../lib/ba-catalog/browse.js';
+
+type Query = { q: string; category: string | null; min: number | null; max: number | null; onlyAvailable: boolean; sort: string; novidades: boolean };
+const { logoUrl = '', companyName = 'Bons Achados', categories = [], listableCount = 0, catalogQuery = null } = Astro.props as {
+  logoUrl?: string;
+  companyName?: string;
+  categories?: { name: string; count: number }[];
+  listableCount?: number;
+  catalogQuery?: Query | null;
+};
+const keep: [string, string][] = [];
+if (catalogQuery) {
+  if (catalogQuery.novidades) keep.push(['vista', 'novidades']);
+  if (catalogQuery.category) keep.push(['categoria', catalogQuery.category]);
+  if (catalogQuery.min !== null) keep.push(['preco_min', String(catalogQuery.min)]);
+  if (catalogQuery.max !== null) keep.push(['preco_max', String(catalogQuery.max)]);
+  if (catalogQuery.onlyAvailable) keep.push(['disponiveis', '1']);
+  if (catalogQuery.sort !== 'recentes') keep.push(['ordem', catalogQuery.sort]);
+}
+const q = catalogQuery?.q ?? '';
+const activeCategory = catalogQuery?.category ?? null;
+const placeholder = 'Buscar poltronas, mesas, cadeiras…';
+---
+<header class="ba-header" data-ba-header data-compact="false" data-search="visible">
+  <div class="ba-header__bar">
+    <div class="ba-header__desk">
+      <div class="ba-wrap">
+        <div class="ba-header__row">
+          <button type="button" class="ba-icon-btn ba-header__menu" aria-label="Abrir menu" aria-haspopup="dialog" aria-controls="ba-menu" aria-expanded="false" data-ba-menu-open>
+            <BaIcon name="menu" />
+          </button>
+          <a class="ba-logo" href="/" aria-label={`${companyName} — início`}>
+            {logoUrl ? <img src={logoUrl} alt={companyName} /> : <span class="ba-wordmark">{companyName}</span>}
+          </a>
+          <div class="ba-header__search">
+            <form class="ba-search" role="search" action={BA_CATALOG_PATH} method="get" data-ba-get>
+              <label class="ba-sr-only" for="ba-search-desk">Buscar peças</label>
+              <input id="ba-search-desk" type="search" name="q" value={q} placeholder={placeholder} maxlength="80" autocomplete="off" enterkeyhint="search" />
+              {keep.map(([name, value]) => <input type="hidden" name={name} value={value} />)}
+              <button type="submit" class="ba-icon-btn" aria-label="Pesquisar peças"><BaIcon name="search" /></button>
+            </form>
+          </div>
+        </div>
+        <div class="ba-collapse ba-header__cats" data-ba-cats>
+          <div>
+            <nav class="ba-header__catnav" aria-label="Categorias">
+              <a href={BA_CATALOG_PATH} aria-current={catalogQuery && !activeCategory ? 'page' : undefined}>Todos os achados</a>
+              {categories.map((c) => (
+                <a href={catalogCategoryHref(c.name)} aria-current={activeCategory === c.name ? 'page' : undefined}>{c.name}</a>
+              ))}
+            </nav>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="ba-header__mob ba-wrap">
+      <div class="ba-header__mobrow">
+        <button type="button" class="ba-icon-btn" aria-label="Abrir menu" aria-haspopup="dialog" aria-controls="ba-menu" aria-expanded="false" data-ba-menu-open>
+          <BaIcon name="menu" />
+        </button>
+        <a class="ba-logo ba-logo--mobile" href="/" aria-label={`${companyName} — início`}>
+          {logoUrl ? <img src={logoUrl} alt={companyName} /> : <span class="ba-wordmark">{companyName}</span>}
+        </a>
+        <span aria-hidden="true"></span>
+      </div>
+      <div class="ba-collapse ba-header__mobsearch" data-ba-mobsearch>
+        <div>
+          <div class="ba-header__mobsearch-inner">
+            <form class="ba-search" role="search" action={BA_CATALOG_PATH} method="get" data-ba-get data-ba-mobsearch-form>
+              <label class="ba-sr-only" for="ba-search-mob">Buscar peças</label>
+              <input id="ba-search-mob" type="search" name="q" value={q} placeholder={placeholder} maxlength="80" autocomplete="off" enterkeyhint="search" />
+              {keep.map(([name, value]) => <input type="hidden" name={name} value={value} />)}
+              <button type="submit" class="ba-icon-btn" aria-label="Pesquisar peças"><BaIcon name="search" /></button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+<dialog id="ba-menu" class="ba-menu" aria-label="Menu">
+  <div class="ba-menu__head">
+    <button type="button" class="ba-icon-btn" aria-label="Fechar menu" data-ba-menu-close><BaIcon name="x" /></button>
+    {logoUrl ? <img src={logoUrl} alt={companyName} /> : <span class="ba-wordmark">{companyName}</span>}
+    <span class="ba-menu__spacer" aria-hidden="true"></span>
+  </div>
+  <nav class="ba-menu__nav" aria-label="Categorias">
+    <p class="ba-eyebrow">Categorias</p>
+    <ul class="ba-menu__list">
+      <li><a href={BA_CATALOG_PATH}>Todos os achados <span class="ba-count">{listableCount}</span></a></li>
+      {categories.map((c) => (
+        <li><a href={catalogCategoryHref(c.name)}>{c.name} <span class="ba-count">{c.count}</span></a></li>
+      ))}
+    </ul>
+  </nav>
+</dialog>
+
+<script>
+  import { advanceHeaderScroll, initialHeaderScroll } from '../../lib/ba-catalog/headerScroll.js';
+
+  const header = document.querySelector<HTMLElement>('[data-ba-header]');
+  const menu = document.getElementById('ba-menu') as HTMLDialogElement | null;
+  const mobSearch = document.querySelector<HTMLElement>('[data-ba-mobsearch]');
+  const cats = document.querySelector<HTMLElement>('[data-ba-cats]');
+
+  if (header) {
+    let state = initialHeaderScroll();
+    let focused = false;
+    let frame = 0;
+    const apply = () => {
+      const searchVisible = state.searchVisible || Boolean(menu?.open);
+      header.dataset.compact = String(state.compact);
+      header.dataset.search = searchVisible ? 'visible' : 'hidden';
+      mobSearch?.toggleAttribute('inert', !searchVisible);
+      cats?.toggleAttribute('inert', state.compact);
+    };
+    const tick = () => {
+      frame = 0;
+      state = advanceHeaderScroll(state, window.scrollY, focused);
+      apply();
+    };
+    window.addEventListener('scroll', () => {
+      if (!frame) frame = requestAnimationFrame(tick);
+    }, { passive: true });
+    const form = document.querySelector<HTMLElement>('[data-ba-mobsearch-form]');
+    form?.addEventListener('focusin', () => {
+      focused = true;
+      tick();
+    });
+    form?.addEventListener('focusout', (event) => {
+      if (!form.contains(event.relatedTarget as Node | null)) focused = false;
+    });
+    tick();
+  }
+
+  if (menu) {
+    let trigger: HTMLElement | null = null;
+    document.querySelectorAll<HTMLElement>('[data-ba-menu-open]').forEach((button) => {
+      button.addEventListener('click', () => {
+        trigger = button;
+        button.setAttribute('aria-expanded', 'true');
+        menu.showModal();
+        menu.querySelector<HTMLElement>('[data-ba-menu-close]')?.focus();
+      });
+    });
+    menu.querySelector('[data-ba-menu-close]')?.addEventListener('click', () => menu.close());
+    menu.addEventListener('click', (event) => {
+      if (event.target === menu) menu.close();
+    });
+    menu.addEventListener('close', () => {
+      trigger?.setAttribute('aria-expanded', 'false');
+      trigger?.focus();
+    });
+  }
+
+  // Clean GET URLs: empty fields are not sent, so clearing the search clears the query.
+  document.querySelectorAll<HTMLFormElement>('form[data-ba-get]').forEach((form) => {
+    form.addEventListener('submit', () => {
+      for (const field of Array.from(form.elements)) {
+        if ((field instanceof HTMLInputElement || field instanceof HTMLSelectElement) && field.name && !field.value.trim()) {
+          field.disabled = true;
+        }
+      }
+      setTimeout(() => {
+        for (const field of Array.from(form.elements)) {
+          if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) field.disabled = false;
+        }
+      }, 0);
+    });
+  });
+</script>

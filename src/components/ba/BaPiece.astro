@@ -1,0 +1,214 @@
+---
+/**
+ * BA piece page. Photos are the protagonists: whole piece, never cropped.
+ * Gallery controls exist only when more than one photo can actually be served (see servablePhotos).
+ * No interest/contact action until a real destination is integrated; nothing is simulated.
+ */
+import BaIcon from './BaIcon.astro';
+import { BA_CATALOG_PATH, formatBRL, servablePhotos } from '../../lib/ba-catalog/browse.js';
+import { availabilityLabel } from '../../lib/ba-catalog/route.server.js';
+
+const { offer, backHref = '/' } = Astro.props as {
+  offer: {
+    slug: string; title: string; category: string; dimensions: string; condition: string; description: string;
+    priceCents: number; availability: string; photos: { src: string; alt: string }[];
+  };
+  backHref?: string;
+};
+const photos = servablePhotos(offer);
+const multi = photos.length > 1;
+const first = photos[0];
+const hasPhoto = Boolean(first?.src);
+const altFor = (photo: { alt: string }, index: number) => photo.alt || (multi ? `${offer.title} — imagem ${index + 1} de ${photos.length}` : offer.title);
+const statusClass =
+  offer.availability === 'available' ? '' :
+  offer.availability === 'reserved' ? 'ba-piece__status--reserved' :
+  offer.availability === 'sold' ? 'ba-piece__status--sold' : 'ba-piece__status--unknown';
+const othersHref = backHref.startsWith(BA_CATALOG_PATH) ? backHref : BA_CATALOG_PATH;
+const zoomTitle = multi ? `Imagem ampliada · 1 de ${photos.length}` : 'Imagem ampliada';
+---
+<main class="ba-wrap ba-piece">
+  <a class="ba-back" href={backHref} data-ba-back><BaIcon name="arrow-left" />Voltar aos achados</a>
+  <div class="ba-piece__grid">
+    <section class="ba-gallery" aria-label="Galeria da peça" data-ba-gallery data-count={hasPhoto ? photos.length : 0}>
+      <div class="ba-gallery__stage">
+        {hasPhoto ? (
+          <img src={first.src} alt={altFor(first, 0)} fetchpriority="high" decoding="async" data-ba-gallery-main />
+        ) : null}
+        <p class="ba-gallery__fallback" role="status" hidden={hasPhoto} data-ba-gallery-fallback>Imagem indisponível no momento.</p>
+        {hasPhoto && (
+          <button type="button" class="ba-gallery__btn ba-gallery__zoom" aria-label="Ampliar imagem da peça" title="Ampliar imagem" aria-haspopup="dialog" aria-controls="ba-zoom" data-ba-zoom-open>
+            <BaIcon name="zoom-in" />
+          </button>
+        )}
+        {hasPhoto && multi && (
+          <>
+            <button type="button" class="ba-gallery__btn ba-gallery__prev" aria-label="Imagem anterior" data-ba-gallery-step="-1"><BaIcon name="chevron-left" /></button>
+            <button type="button" class="ba-gallery__btn ba-gallery__next" aria-label="Próxima imagem" data-ba-gallery-step="1"><BaIcon name="chevron-right" /></button>
+            <p class="ba-gallery__counter" aria-live="polite" data-ba-gallery-counter>1 de {photos.length}</p>
+          </>
+        )}
+      </div>
+      {hasPhoto && multi && (
+        <div class="ba-gallery__thumbs" data-ba-gallery-thumbs>
+          {photos.map((photo, index) => (
+            <button type="button" aria-label={`Mostrar imagem ${index + 1}`} aria-pressed={index === 0 ? 'true' : 'false'} data-ba-gallery-thumb={index} data-src={photo.src} data-alt={altFor(photo, index)}>
+              <img src={photo.src} alt="" loading="lazy" decoding="async" />
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+
+    <section class="ba-piece__info" aria-labelledby="ba-piece-title">
+      {offer.category && <p class="ba-piece__category">{offer.category}</p>}
+      <h1 id="ba-piece-title" class="ba-serif ba-piece__title">{offer.title}</h1>
+      <p class="ba-piece__price">{formatBRL(offer.priceCents)}</p>
+      <p class:list={['ba-piece__status', statusClass]}>{availabilityLabel(offer.availability)}</p>
+      {offer.availability === 'reserved' && <p class="ba-piece__note">Esta peça está reservada no momento.</p>}
+      {!['available', 'reserved', 'sold'].includes(offer.availability) && (
+        <p class="ba-piece__note">Não foi possível confirmar a disponibilidade desta peça.</p>
+      )}
+      {offer.availability === 'sold' && (
+        <div class="ba-piece__actions">
+          <a class="ba-btn-primary" href={othersHref}>Ver outros achados</a>
+        </div>
+      )}
+      <div class="ba-about">
+        <h2 class="ba-serif ba-about__title">Sobre a peça</h2>
+        <dl>
+          <div><dt>Medidas</dt><dd>{offer.dimensions}</dd></div>
+          <div><dt>Condição</dt><dd>{offer.condition || 'Não informada'}</dd></div>
+          {offer.description && <div><dt>Descrição</dt><dd>{offer.description}</dd></div>}
+        </dl>
+      </div>
+    </section>
+  </div>
+</main>
+
+{hasPhoto && (
+  <dialog id="ba-zoom" class="ba-zoom" aria-labelledby="ba-zoom-title" aria-describedby="ba-zoom-desc">
+    <div class="ba-zoom__head">
+      <div>
+        <h2 id="ba-zoom-title" class="ba-serif ba-zoom__title" data-ba-zoom-title>{zoomTitle}</h2>
+        <p id="ba-zoom-desc" class="ba-zoom__desc">{offer.title}</p>
+      </div>
+      <button type="button" class="ba-icon-btn" aria-label="Fechar imagem ampliada" data-ba-zoom-close><BaIcon name="x" /></button>
+    </div>
+    <img src={first.src} alt={altFor(first, 0)} loading="lazy" decoding="async" data-ba-zoom-img />
+  </dialog>
+)}
+
+<script>
+  const gallery = document.querySelector<HTMLElement>('[data-ba-gallery]');
+  const main = gallery?.querySelector<HTMLImageElement>('[data-ba-gallery-main]');
+  const fallback = gallery?.querySelector<HTMLElement>('[data-ba-gallery-fallback]');
+  const opener = gallery?.querySelector<HTMLButtonElement>('[data-ba-zoom-open]');
+  const zoom = document.getElementById('ba-zoom') as HTMLDialogElement | null;
+  const zoomImg = zoom?.querySelector<HTMLImageElement>('[data-ba-zoom-img]');
+  const zoomTitle = zoom?.querySelector<HTMLElement>('[data-ba-zoom-title]');
+  const thumbsWrap = gallery?.querySelector<HTMLElement>('[data-ba-gallery-thumbs]');
+  const thumbs = Array.from(gallery?.querySelectorAll<HTMLButtonElement>('[data-ba-gallery-thumb]') ?? []);
+  const steppers = Array.from(gallery?.querySelectorAll<HTMLButtonElement>('[data-ba-gallery-step]') ?? []);
+  const counter = gallery?.querySelector<HTMLElement>('[data-ba-gallery-counter]');
+  let current = thumbs[0];
+
+  // A photo that fails to load (e.g. revoked after render) drops out instead of staying as a broken frame.
+  const usable = () => thumbs.filter((button) => !button.hidden);
+  const position = () => `${usable().indexOf(current) + 1} de ${usable().length}`;
+
+  const sync = () => {
+    const many = usable().length > 1;
+    steppers.forEach((button) => { button.hidden = !many; });
+    if (thumbsWrap) thumbsWrap.hidden = !many;
+    if (counter) {
+      counter.hidden = !many;
+      counter.textContent = position();
+    }
+    thumbs.forEach((button) => button.setAttribute('aria-pressed', String(button === current)));
+  };
+
+  const show = (thumb: HTMLButtonElement | undefined) => {
+    if (!main || !thumb) return;
+    current = thumb;
+    main.src = thumb.dataset.src || main.src;
+    main.alt = thumb.dataset.alt || main.alt;
+    sync();
+  };
+
+  const step = (delta: number) => {
+    const list = usable();
+    if (list.length < 2) return;
+    show(list[(list.indexOf(current) + delta + list.length) % list.length]);
+  };
+
+  const setFailed = (failed: boolean) => {
+    if (!main) return;
+    main.hidden = failed;
+    if (fallback) fallback.hidden = !failed;
+    if (opener) opener.hidden = failed;
+  };
+
+  if (gallery && main) {
+    main.addEventListener('error', () => setFailed(true));
+    main.addEventListener('load', () => setFailed(false));
+    if (main.complete && main.naturalWidth === 0) setFailed(true);
+
+    thumbs.forEach((button) => {
+      button.addEventListener('click', () => show(button));
+      const img = button.querySelector('img');
+      const drop = () => {
+        const wasCurrent = button === current;
+        button.hidden = true;
+        if (wasCurrent && usable().length) show(usable()[0]);
+        else sync();
+      };
+      img?.addEventListener('error', drop);
+      if (img?.complete && img.naturalWidth === 0) drop();
+    });
+    steppers.forEach((button) => {
+      button.addEventListener('click', () => step(Number(button.dataset.baGalleryStep)));
+    });
+    gallery.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowRight') { event.preventDefault(); step(1); }
+      if (event.key === 'ArrowLeft') { event.preventDefault(); step(-1); }
+    });
+    let touchX: number | null = null;
+    const stage = gallery.querySelector<HTMLElement>('.ba-gallery__stage');
+    stage?.addEventListener('touchstart', (event) => { touchX = event.touches[0].clientX; }, { passive: true });
+    stage?.addEventListener('touchend', (event) => {
+      if (touchX === null) return;
+      const dx = event.changedTouches[0].clientX - touchX;
+      touchX = null;
+      if (Math.abs(dx) > 40) step(dx < 0 ? 1 : -1);
+    });
+  }
+
+  if (zoom && zoomImg && main && opener) {
+    opener.addEventListener('click', () => {
+      zoomImg.src = main.src;
+      zoomImg.alt = main.alt;
+      if (zoomTitle) zoomTitle.textContent = usable().length > 1 ? `Imagem ampliada · ${position()}` : 'Imagem ampliada';
+      zoom.showModal();
+    });
+    zoom.querySelector('[data-ba-zoom-close]')?.addEventListener('click', () => zoom.close());
+    zoom.addEventListener('click', (event) => { if (event.target === zoom) zoom.close(); });
+    zoom.addEventListener('close', () => opener.focus());
+  }
+
+  // Back to the exact listing entry (filters + position) when the visitor came from it.
+  const back = document.querySelector<HTMLAnchorElement>('[data-ba-back]');
+  back?.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    try {
+      const ref = document.referrer ? new URL(document.referrer) : null;
+      const target = new URL(back.href);
+      if (ref && ref.origin === location.origin && ref.pathname + ref.search === target.pathname + target.search && history.length > 1) {
+        event.preventDefault();
+        history.back();
+      }
+    } catch {
+      /* Plain navigation to the server-computed target still works. */
+    }
+  });
+</script>
