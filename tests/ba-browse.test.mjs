@@ -202,6 +202,11 @@ test("header scroll: stays open while focused and at the top; small movements ig
 test("footer contacts come only from the verified payload and are omitted when absent or unsafe", () => {
   assert.deepEqual(baFooterContacts(null), [])
   assert.deepEqual(baFooterContacts({ source: { contact: { whatsappNumber: "5511999990000", whatsappVisible: false } } }), [])
+  assert.deepEqual(
+    baFooterContacts({ source: { contact: { email: "" } } }).filter((l) => l.kind === "email"),
+    [],
+    "absent email omitted",
+  )
   const links = baFooterContacts({
     source: {
       contact: { whatsappNumber: "+55 (11) 99999-0000", whatsappVisible: true, email: "contato@loja.example" },
@@ -213,6 +218,30 @@ test("footer contacts come only from the verified payload and are omitted when a
     "https://instagram.com/loja.example",
     "mailto:contato@loja.example",
   ])
+  assert.equal(
+    baFooterContacts({ source: { contact: { email: "nome.sobrenome+tag@loja.example.com.br" } } })[0]?.href,
+    "mailto:nome.sobrenome+tag@loja.example.com.br",
+    "normal addr-spec accepted",
+  )
+  for (const email of [
+    "a@b.c?bcc=other@x.com",
+    "a@b.c&subject=hi",
+    "a@b.c#frag",
+    "a@b.c,other@x.com",
+    "a@b.c;other@x.com",
+    "Name <a@b.c>",
+    "a@b.c\nBcc: x@y.z",
+    "x<script>@a.b",
+    "not-an-email",
+    "@loja.example",
+    "a@",
+  ]) {
+    assert.deepEqual(
+      baFooterContacts({ source: { contact: { email } } }),
+      [],
+      `omit unsafe/invalid email: ${JSON.stringify(email)}`,
+    )
+  }
   const unsafe = baFooterContacts({
     source: {
       contact: { whatsappNumber: "123", whatsappVisible: true, email: "x<script>@a.b" },
@@ -236,4 +265,5 @@ test("servablePhotos: only the photo the media route serves, never a duplicate",
   assert.deepEqual(servablePhotos({ photos: [photos[0]] }), [photos[0]])
   assert.deepEqual(servablePhotos({ photos: [] }), [])
   assert.deepEqual(servablePhotos(null), [])
+  assert.equal(servablePhotos({ photos: [] }).length < 1, true, "empty photos → controlled piece unavailability gate")
 })

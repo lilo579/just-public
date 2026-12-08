@@ -18,6 +18,7 @@ const { offer, backHref = '/' } = Astro.props as {
 const photos = servablePhotos(offer);
 const multi = photos.length > 1;
 const first = photos[0];
+const hasPhoto = Boolean(first?.src);
 const altFor = (photo: { alt: string }, index: number) => photo.alt || (multi ? `${offer.title} — imagem ${index + 1} de ${photos.length}` : offer.title);
 const statusClass =
   offer.availability === 'available' ? '' :
@@ -29,14 +30,18 @@ const zoomTitle = multi ? `Imagem ampliada · 1 de ${photos.length}` : 'Imagem a
 <main class="ba-wrap ba-piece">
   <a class="ba-back" href={backHref} data-ba-back><BaIcon name="arrow-left" />Voltar aos achados</a>
   <div class="ba-piece__grid">
-    <section class="ba-gallery" aria-label="Galeria da peça" data-ba-gallery data-count={photos.length}>
+    <section class="ba-gallery" aria-label="Galeria da peça" data-ba-gallery data-count={hasPhoto ? photos.length : 0}>
       <div class="ba-gallery__stage">
-        <img src={first.src} alt={altFor(first, 0)} fetchpriority="high" decoding="async" data-ba-gallery-main />
-        <p class="ba-gallery__fallback" role="status" hidden data-ba-gallery-fallback>Imagem indisponível no momento.</p>
-        <button type="button" class="ba-gallery__btn ba-gallery__zoom" aria-label="Ampliar imagem da peça" title="Ampliar imagem" aria-haspopup="dialog" aria-controls="ba-zoom" data-ba-zoom-open>
-          <BaIcon name="zoom-in" />
-        </button>
-        {multi && (
+        {hasPhoto ? (
+          <img src={first.src} alt={altFor(first, 0)} fetchpriority="high" decoding="async" data-ba-gallery-main />
+        ) : null}
+        <p class="ba-gallery__fallback" role="status" hidden={hasPhoto} data-ba-gallery-fallback>Imagem indisponível no momento.</p>
+        {hasPhoto && (
+          <button type="button" class="ba-gallery__btn ba-gallery__zoom" aria-label="Ampliar imagem da peça" title="Ampliar imagem" aria-haspopup="dialog" aria-controls="ba-zoom" data-ba-zoom-open>
+            <BaIcon name="zoom-in" />
+          </button>
+        )}
+        {hasPhoto && multi && (
           <>
             <button type="button" class="ba-gallery__btn ba-gallery__prev" aria-label="Imagem anterior" data-ba-gallery-step="-1"><BaIcon name="chevron-left" /></button>
             <button type="button" class="ba-gallery__btn ba-gallery__next" aria-label="Próxima imagem" data-ba-gallery-step="1"><BaIcon name="chevron-right" /></button>
@@ -44,7 +49,7 @@ const zoomTitle = multi ? `Imagem ampliada · 1 de ${photos.length}` : 'Imagem a
           </>
         )}
       </div>
-      {multi && (
+      {hasPhoto && multi && (
         <div class="ba-gallery__thumbs" data-ba-gallery-thumbs>
           {photos.map((photo, index) => (
             <button type="button" aria-label={`Mostrar imagem ${index + 1}`} aria-pressed={index === 0 ? 'true' : 'false'} data-ba-gallery-thumb={index} data-src={photo.src} data-alt={altFor(photo, index)}>
@@ -81,16 +86,18 @@ const zoomTitle = multi ? `Imagem ampliada · 1 de ${photos.length}` : 'Imagem a
   </div>
 </main>
 
-<dialog id="ba-zoom" class="ba-zoom" aria-labelledby="ba-zoom-title" aria-describedby="ba-zoom-desc">
-  <div class="ba-zoom__head">
-    <div>
-      <h2 id="ba-zoom-title" class="ba-serif ba-zoom__title" data-ba-zoom-title>{zoomTitle}</h2>
-      <p id="ba-zoom-desc" class="ba-zoom__desc">{offer.title}</p>
+{hasPhoto && (
+  <dialog id="ba-zoom" class="ba-zoom" aria-labelledby="ba-zoom-title" aria-describedby="ba-zoom-desc">
+    <div class="ba-zoom__head">
+      <div>
+        <h2 id="ba-zoom-title" class="ba-serif ba-zoom__title" data-ba-zoom-title>{zoomTitle}</h2>
+        <p id="ba-zoom-desc" class="ba-zoom__desc">{offer.title}</p>
+      </div>
+      <button type="button" class="ba-icon-btn" aria-label="Fechar imagem ampliada" data-ba-zoom-close><BaIcon name="x" /></button>
     </div>
-    <button type="button" class="ba-icon-btn" aria-label="Fechar imagem ampliada" data-ba-zoom-close><BaIcon name="x" /></button>
-  </div>
-  <img src={first.src} alt={altFor(first, 0)} loading="lazy" decoding="async" data-ba-zoom-img />
-</dialog>
+    <img src={first.src} alt={altFor(first, 0)} loading="lazy" decoding="async" data-ba-zoom-img />
+  </dialog>
+)}
 
 <script>
   const gallery = document.querySelector<HTMLElement>('[data-ba-gallery]');

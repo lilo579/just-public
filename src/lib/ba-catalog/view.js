@@ -26,11 +26,24 @@ export function baFooterContacts(payload) {
     ? social.map((link) => (link?.type === 'instagram' ? httpsUrl(link.url) : '')).find(Boolean)
     : '';
   if (instagram) links.push({ kind: 'instagram', label: 'Instagram', href: instagram, external: true });
-  const email = typeof contact.email === 'string' ? contact.email.trim() : '';
-  if (email.length <= 200 && /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(email)) {
-    links.push({ kind: 'email', label: 'E-mail', href: `mailto:${email}`, external: false });
-  }
+  const email = safeMailtoAddress(contact.email);
+  if (email) links.push({ kind: 'email', label: 'E-mail', href: `mailto:${email}`, external: false });
   return links;
+}
+
+/**
+ * One plain mailbox address for mailto:. Rejects query/header controls (?, &, #, commas,
+ * multiple recipients) and any character outside a conservative addr-spec profile.
+ * Invalid or absent values are omitted — never rendered.
+ */
+function safeMailtoAddress(value) {
+  if (typeof value !== 'string') return '';
+  const email = value.trim();
+  if (!email || email.length > 200) return '';
+  if (/[\s<>"'\\/?#&,;:]/.test(email)) return '';
+  if ((email.match(/@/g) || []).length !== 1) return '';
+  if (!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(email)) return '';
+  return email;
 }
 
 export function baChromeView(chrome) {

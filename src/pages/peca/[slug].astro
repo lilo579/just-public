@@ -5,7 +5,7 @@ export const prerender = false;
  * Reuses verified host context; no tenant query-string.
  */
 import { loadBaCatalogForRequest } from '../../lib/ba-catalog/route.server.js';
-import { categoryNames, pieceReturnHref } from '../../lib/ba-catalog/browse.js';
+import { categoryNames, pieceReturnHref, servablePhotos } from '../../lib/ba-catalog/browse.js';
 import BaHeadAssets from '../../components/ba/BaHeadAssets.astro';
 import BaShell from '../../components/ba/BaShell.astro';
 import BaPiece from '../../components/ba/BaPiece.astro';
@@ -24,6 +24,13 @@ const slug = Astro.params.slug ?? '';
 const offer = loaded.offers.find((row) => row.slug === slug);
 if (!offer) {
   return new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+}
+// Defensive: parser already requires photos; if none are servable, fail closed like other piece outages.
+if (servablePhotos(offer).length < 1) {
+  return new Response('Peça temporariamente indisponível', {
+    status: 503,
+    headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+  });
 }
 const chrome = loaded.chrome;
 const company = chrome?.companyName || 'Bons Achados';
